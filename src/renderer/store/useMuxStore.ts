@@ -22,7 +22,7 @@ interface MuxStore extends UiOverlayState {
   closeAllOverlays: () => void;
 }
 
-export const useMuxStore = create<MuxStore>((set) => ({
+export const useMuxStore = create<MuxStore>((set, get) => ({
   snapshot: null,
   theme: getThemeById('ghostty-dark'),
   commandPaletteOpen: false,
@@ -31,7 +31,16 @@ export const useMuxStore = create<MuxStore>((set) => ({
   shortcutsOpen: false,
   findTerminalSurfaceId: null,
 
-  setSnapshot: (snapshot) => {
+  setSnapshot: (incoming) => {
+    // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
+    // Reuse the previous shortcuts object when its content is the same, so hint consumers and
+    // the terminal's shortcut map only rebuild when the bindings really change.
+    let snapshot = incoming;
+    const prev = get().snapshot?.settings.shortcuts;
+    if (prev && prev !== incoming.settings.shortcuts &&
+        JSON.stringify(prev) === JSON.stringify(incoming.settings.shortcuts)) {
+      snapshot = { ...incoming, settings: { ...incoming.settings, shortcuts: prev } };
+    }
     const theme = getThemeById(snapshot.settings.themeId);
     set({ snapshot, theme });
   },

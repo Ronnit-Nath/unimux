@@ -3,6 +3,7 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  Menu,
   Notification,
   shell,
   webContents,
@@ -23,6 +24,7 @@ import type { OscEvent } from './oscParser';
 import { PtyManager } from './ptyManager';
 import { SessionStore } from './sessionStore';
 import { ShortcutRouter } from './shortcutRouter';
+import { appMenuTemplate } from './appMenu';
 import { detectShellProfiles } from './shellProfiles';
 import { collectWorkspaceMetadata } from './workspaceTracker';
 
@@ -436,6 +438,9 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 app.whenReady().then(async () => {
+  const menuTemplate = appMenuTemplate(process.platform);
+  Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null);
+
   const store = new SessionStore();
   const shellProfiles = detectShellProfiles();
   const projectRoot = resolveProjectRoot();

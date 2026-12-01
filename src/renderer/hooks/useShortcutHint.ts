@@ -4,7 +4,10 @@ import { useMuxStore } from '@renderer/store/useMuxStore';
 
 const NO_OVERRIDES: ShortcutOverrides = {};
 
-/** The user's shortcut overrides from settings (stable reference while unchanged). */
+/**
+ * The user's shortcut overrides from settings. The reference only changes when the bindings do:
+ * useMuxStore.setSnapshot reuses the previous object when a new snapshot has the same content.
+ */
 export function useShortcutOverrides(): ShortcutOverrides {
   return useMuxStore((s) => s.snapshot?.settings.shortcuts ?? NO_OVERRIDES);
 }

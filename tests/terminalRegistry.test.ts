@@ -129,15 +129,15 @@ describe('terminal key handler', () => {
     registry.getOrCreate(surface, 'ws_1', 'pane_1', {} as AppSettings, { terminal: {} } as ThemePalette);
     const handler = terminals.at(-1)!.keyHandler!;
     const ctrlD = keydown({ key: 'd', code: 'KeyD', ctrl: true, shift: false, alt: false });
-    const ctrlAltD = keydown({ key: 'd', code: 'KeyD', ctrl: true, shift: false, alt: true });
+    const altShiftD = keydown({ key: 'D', code: 'KeyD', ctrl: false, shift: true, alt: true });
 
     expect(handler(ctrlD)).toBe(false);
     registry.updateSettingsAndTheme(
-      { shortcuts: { 'split-right': ['Ctrl+Alt+D'] } } as unknown as AppSettings,
+      { shortcuts: { 'split-right': ['Alt+Shift+D'] } } as unknown as AppSettings,
       { terminal: {} } as ThemePalette,
     );
     expect(handler(ctrlD)).toBe(true);
-    expect(handler(ctrlAltD)).toBe(false);
+    expect(handler(altShiftD)).toBe(false);
 
     registry.updateSettingsAndTheme({ shortcuts: {} } as unknown as AppSettings, { terminal: {} } as ThemePalette);
     expect(handler(ctrlD)).toBe(false);

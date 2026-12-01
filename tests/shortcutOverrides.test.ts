@@ -12,13 +12,17 @@ import { SessionStore } from '../electron/main/sessionStore';
 import {
   assignChord,
   buildShortcutMap,
+  canAddChord,
   chordFromRecording,
+  effectiveChords,
   findConflicts,
   isBindableChord,
   matchAppShortcut,
   removeChord,
   resetAction,
   sanitizeShortcutOverrides,
+  shortcutHint,
+  unbindableReason,
   type KeyInput,
 } from '../src/shared/shortcuts';
 
@@ -31,7 +35,8 @@ const key = (k: string, code: string, mods: Partial<KeyInput> = {}): KeyInput =>
   ...mods,
 });
 const ctrlD = key('d', 'KeyD', { ctrl: true });
-const ctrlAltD = key('d', 'KeyD', { ctrl: true, alt: true });
+const altShiftD = key('D', 'KeyD', { alt: true, shift: true });
+const ctrlAltQ = key('q', 'KeyQ', { ctrl: true, alt: true }); // AltGr+Q on Windows
 const f6 = key('F6', 'F6');
 
 describe('sanitizeShortcutOverrides', () => {
@@ -102,12 +107,13 @@ describe('editing bindings', () => {
     expect(chordFromRecording(key('Shift', 'ShiftLeft', { shift: true, ctrl: true }))).toEqual({ kind: 'pending' });
     expect(chordFromRecording(key('Escape', 'Escape'))).toEqual({ kind: 'cancel' });
     expect(chordFromRecording(key('k', 'KeyK'))).toEqual({ kind: 'invalid', chord: 'k' });
-    expect(chordFromRecording(ctrlAltD)).toEqual({ kind: 'chord', chord: 'ctrl+alt+d' });
+    expect(chordFromRecording(altShiftD)).toEqual({ kind: 'chord', chord: 'alt+shift+d' });
+    expect(chordFromRecording(ctrlAltQ)).toEqual({ kind: 'invalid', chord: 'ctrl+alt+q' });
   });
 });
 
 describe('a rebound key moves in both places', () => {
-  const overrides = { 'split-right': ['Ctrl+Alt+D'] };
+  const overrides = { 'split-right': ['Alt+Shift+D'] };
 
   it('main stops intercepting the old key and intercepts the new one', () => {
     const router = new ShortcutRouter();
@@ -115,7 +121,7 @@ describe('a rebound key moves in both places', () => {
 
     router.setOverrides(overrides);
     expect(router.route({ ...ctrlD, type: 'keyDown' })).toBeNull();
-    expect(router.route({ ...ctrlAltD, type: 'keyDown' })).toBe('split-right');
+    expect(router.route({ ...altShiftD, type: 'keyDown' })).toBe('split-right');
   });
 
   it('an unbound action frees its key for the terminal', () => {
@@ -143,9 +149,9 @@ describe('settings persistence', () => {
     const dir = fs.mkdtempSync(path.join(tmpRoot, 'store-'));
     fs.writeFileSync(
       path.join(dir, 'settings.json'),
-      JSON.stringify({ shortcuts: { 'split-right': ['Ctrl+Alt+D', 'X'], bogus: ['Ctrl+Q'] } }),
+      JSON.stringify({ shortcuts: { 'split-right': ['Alt+Shift+D', 'X'], bogus: ['Ctrl+Q'] } }),
     );
-    expect(new SessionStore(dir).loadSettings().shortcuts).toEqual({ 'split-right': ['Ctrl+Alt+D'] });
+    expect(new SessionStore(dir).loadSettings().shortcuts).toEqual({ 'split-right': ['Alt+Shift+D'] });
   });
 
   it('defaults to no overrides', () => {
@@ -156,8 +162,51 @@ describe('settings persistence', () => {
   it('updateSettings sanitizes shortcut patches from the renderer', () => {
     const dir = fs.mkdtempSync(path.join(tmpRoot, 'store-'));
     const mux = new MuxStateManager(new SessionStore(dir), [], 'sock');
-    const updated = mux.updateSettings({ shortcuts: { 'split-right': ['ctrl+alt+d', 'Q'] } });
-    expect(updated.shortcuts).toEqual({ 'split-right': ['Ctrl+Alt+D'] });
-    expect(new SessionStore(dir).loadSettings().shortcuts).toEqual({ 'split-right': ['Ctrl+Alt+D'] });
+    const updated = mux.updateSettings({ shortcuts: { 'split-right': ['alt+shift+d', 'Q'] } });
+    expect(updated.shortcuts).toEqual({ 'split-right': ['Alt+Shift+D'] });
+    expect(new SessionStore(dir).loadSettings().shortcuts).toEqual({ 'split-right': ['Alt+Shift+D'] });
+  });
+});
+
+describe('review fixes', () => {
+  // Finding 2: Windows reports AltGr as Ctrl+Alt, so Ctrl+Alt+<printable key> would block typing
+  // characters such as "@" (German AltGr+Q) or "ą" (Polish AltGr+A).
+  it('rejects Ctrl+Alt with letters, digits and punctuation, with or without Shift', () => {
+    for (const chord of ['ctrl+alt+q', 'ctrl+alt+a', 'ctrl+alt+2', 'ctrl+alt+]', 'ctrl+alt+shift+q', 'ctrl+alt+7']) {
+      expect(isBindableChord(chord), chord).toBe(false);
+      expect(unbindableReason(chord), chord).toMatch(/AltGr/);
+    }
+    for (const chord of ['ctrl+alt+arrowleft', 'ctrl+alt+f5', 'ctrl+alt+tab', 'ctrl+alt+delete', 'alt+shift+d', 'ctrl+shift+q']) {
+      expect(isBindableChord(chord), chord).toBe(true);
+      expect(unbindableReason(chord), chord).toBeNull();
+    }
+    expect(unbindableReason('k')).toMatch(/Ctrl or Alt/);
+    expect(sanitizeShortcutOverrides({ 'split-right': ['Ctrl+Alt+Q', 'Alt+Shift+D'] })).toEqual({
+      'split-right': ['Alt+Shift+D'],
+    });
+  });
+
+  // Finding 5: removing a default key and adding it back must count as "no change", and the
+  // hint must show the default primary key again.
+  it('re-adding a removed default key restores the defaults, not a reordered override', () => {
+    const removed = removeChord({}, 'command-palette', 'ctrl+shift+p');
+    expect(shortcutHint('command-palette', removed)).toBe('Ctrl+K');
+    const readded = assignChord(removed, 'command-palette', 'ctrl+shift+p');
+    expect(readded).toEqual({});
+    expect(shortcutHint('command-palette', readded)).toBe('Ctrl+Shift+P');
+  });
+
+  // Finding 6: a fifth key is refused instead of silently dropping the first, and settings
+  // loaded from disk keep the first four (the same rule).
+  it('refuses a fifth key and keeps the first four when sanitizing', () => {
+    let o = {};
+    for (const chord of ['f1', 'f2', 'f3']) o = assignChord(o, 'split-right', chord);
+    expect(effectiveChords(o).get('split-right')).toEqual(['ctrl+d', 'f1', 'f2', 'f3']);
+    expect(canAddChord(o, 'split-right')).toBe(false);
+    expect(() => assignChord(o, 'split-right', 'f4')).toThrow(/at most 4/);
+    expect(canAddChord({}, 'split-right')).toBe(true);
+    expect(sanitizeShortcutOverrides({ 'split-right': ['F1', 'F2', 'F3', 'F4', 'F5'] })).toEqual({
+      'split-right': ['F1', 'F2', 'F3', 'F4'],
+    });
   });
 });

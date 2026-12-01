@@ -257,18 +257,32 @@ function splitChord(chord: string): { ctrl: boolean; alt: boolean; shift: boolea
   return { ctrl: parts.includes('ctrl'), alt: parts.includes('alt'), shift: parts.includes('shift'), key };
 }
 
+const FUNCTION_KEY = /^f([1-9]|1\d|2[0-4])$/;
+
 /**
- * A chord a user may bind: it needs Ctrl or Alt (so it can't break typing), unless it's a
- * function key. Bare Escape stays reserved for closing dialogs.
+ * Why a chord can't be bound, or null when it can. Rules:
+ * - it needs Ctrl or Alt, so it can't break typing (function keys are fine on their own;
+ *   bare Escape stays reserved for closing dialogs);
+ * - not Ctrl+Alt with a character key: Windows reports AltGr as Ctrl+Alt, so binding e.g.
+ *   Ctrl+Alt+Q would stop German users typing "@" (AltGr+Q).
  */
-export function isBindableChord(chord: string): boolean {
+export function unbindableReason(chord: string): string | null {
   const { ctrl, alt, key } = splitChord(chord);
-  if (!key || NON_BINDABLE_KEYS.has(key)) return false;
-  if (/^f([1-9]|1\d|2[0-4])$/.test(key)) return true;
-  return ctrl || alt;
+  const label = formatChord(chord);
+  if (!key || NON_BINDABLE_KEYS.has(key)) return `${label} isn't a complete shortcut.`;
+  if (FUNCTION_KEY.test(key)) return null;
+  if (ctrl && alt && key.length === 1) {
+    return `${label} can't be a shortcut: on many keyboards it's AltGr+${formatChord(key)}, used to type characters.`;
+  }
+  if (!ctrl && !alt) return `${label} can't be a shortcut: add Ctrl or Alt, or use an F-key.`;
+  return null;
 }
 
-const MAX_KEYS_PER_ACTION = 4;
+export function isBindableChord(chord: string): boolean {
+  return unbindableReason(chord) === null;
+}
+
+export const MAX_KEYS_PER_ACTION = 4;
 
 /**
  * Validate overrides from settings.json or the renderer. Unknown actions and invalid or unbindable
@@ -301,23 +315,36 @@ function currentAccelerators(overrides: ShortcutOverrides, action: string): stri
   return DEF_BY_ACTION.get(action)?.defaults ?? [];
 }
 
-/** Drop overrides that equal the defaults, so settings.json only records real changes. */
+/**
+ * Drop overrides that hold the same keys as the defaults (in any order), so settings.json only
+ * records real changes and hints show the default primary key again.
+ */
 function compact(overrides: ShortcutOverrides): ShortcutOverrides {
   const result: ShortcutOverrides = {};
   for (const [action, accels] of Object.entries(overrides)) {
-    const defaults = (DEF_BY_ACTION.get(action)?.defaults ?? []).map(parseAccelerator);
-    const chords = accels.map(parseAccelerator);
-    const same = chords.length === defaults.length && chords.every((c, i) => c === defaults[i]);
+    const defaults = new Set((DEF_BY_ACTION.get(action)?.defaults ?? []).map(parseAccelerator));
+    const chords = new Set(accels.map(parseAccelerator));
+    const same = chords.size === defaults.size && [...chords].every((c) => defaults.has(c));
     if (!same) result[action] = accels;
   }
   return result;
 }
 
+/** Whether `action` has room for another key (at most MAX_KEYS_PER_ACTION). */
+export function canAddChord(overrides: ShortcutOverrides, action: string): boolean {
+  return (effectiveChords(overrides).get(action)?.length ?? 0) < MAX_KEYS_PER_ACTION;
+}
+
 /**
  * Bind `chord` to `action` (in addition to its other keys). Any other action using the chord
- * loses it, so the result never has a clash on that chord.
+ * loses it, so the result never has a clash on that chord. Throws if the action already has
+ * MAX_KEYS_PER_ACTION keys: the caller must ask the user to remove one first.
  */
 export function assignChord(overrides: ShortcutOverrides, action: string, chord: string): ShortcutOverrides {
+  const already = effectiveChords(overrides).get(action) ?? [];
+  if (!already.includes(chord) && already.length >= MAX_KEYS_PER_ACTION) {
+    throw new Error(`An action can have at most ${MAX_KEYS_PER_ACTION} keys. Remove one first.`);
+  }
   const next: ShortcutOverrides = { ...overrides };
   for (const [other, chords] of effectiveChords(overrides)) {
     if (other !== action && chords.includes(chord)) {
@@ -325,7 +352,7 @@ export function assignChord(overrides: ShortcutOverrides, action: string, chord:
     }
   }
   const own = currentAccelerators(overrides, action).filter((a) => parseAccelerator(a) !== chord);
-  next[action] = [...own, formatChord(chord)].slice(-MAX_KEYS_PER_ACTION);
+  next[action] = [...own, formatChord(chord)];
   return compact(next);
 }
 

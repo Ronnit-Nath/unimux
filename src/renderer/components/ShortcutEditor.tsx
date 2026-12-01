@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Plus, RotateCcw, X } from 'lucide-react';
 import {
+  MAX_KEYS_PER_ACTION,
   SHORTCUT_DEFS,
   assignChord,
+  canAddChord,
   chordFromRecording,
   effectiveChords,
   findConflicts,
@@ -10,9 +12,11 @@ import {
   getShortcutDef,
   removeChord,
   resetAction,
+  unbindableReason,
   type ShortcutGroup,
   type ShortcutOverrides,
 } from '@shared/shortcuts';
+import { ShortcutDraft } from '@renderer/services/shortcutDraft';
 
 const GROUP_ORDER: ShortcutGroup[] = ['Workspaces', 'Panes & Tabs', 'Terminal', 'General'];
 
@@ -23,8 +27,10 @@ interface PendingClash {
 }
 
 interface Props {
-  overrides: ShortcutOverrides;
-  onChange: (next: ShortcutOverrides) => void;
+  /** The overrides main last reported (settings.shortcuts). */
+  saved: ShortcutOverrides;
+  /** Persist the full overrides object; resolves once main has stored it. */
+  onSave: (next: ShortcutOverrides) => Promise<unknown> | void;
 }
 
 /**
@@ -32,11 +38,29 @@ interface Props {
  * intercepting shortcuts (otherwise pressing e.g. Ctrl+D would split a pane instead of being
  * recorded), and every keydown is captured here before anything else sees it.
  */
-export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
+export const ShortcutEditor: React.FC<Props> = ({ saved, onSave }) => {
   const [recording, setRecording] = useState<string | null>(null);
   const [error, setError] = useState<{ action: string; message: string } | null>(null);
   const [pending, setPending] = useState<PendingClash | null>(null);
   const [filter, setFilter] = useState('');
+
+  // Edits build on a local draft, not on `saved`, which lags one IPC round-trip behind:
+  // otherwise a second quick edit would overwrite the first.
+  const [overrides, setOverrides] = useState<ShortcutOverrides>(saved);
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  const draftRef = useRef<ShortcutDraft | null>(null);
+  draftRef.current ??= new ShortcutDraft(saved, (next) => saveRef.current(next), setOverrides);
+  useEffect(() => draftRef.current!.receive(saved), [saved]);
+
+  /** Apply an edit for `action`; shows the error under that row if the edit is refused. */
+  const edit = (action: string, change: (current: ShortcutOverrides) => ShortcutOverrides): void => {
+    try {
+      draftRef.current!.apply(change);
+    } catch (err) {
+      setError({ action, message: err instanceof Error ? err.message : String(err) });
+    }
+  };
 
   const chords = useMemo(() => effectiveChords(overrides), [overrides]);
   const conflicts = useMemo(() => findConflicts(overrides), [overrides]);
@@ -44,8 +68,8 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
 
   // Latest values for the key listener, so it subscribes once per recording rather than on
   // every parent re-render (the snapshot updates every few seconds).
-  const latest = useRef({ chords, overrides, onChange });
-  latest.current = { chords, overrides, onChange };
+  const latest = useRef({ chords, edit });
+  latest.current = { chords, edit };
 
   useEffect(() => {
     if (!recording) return;
@@ -65,16 +89,17 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
       if (result.kind === 'pending') return;
       if (result.kind === 'cancel') {
         setRecording(null);
+        setError(null);
         return;
       }
       if (result.kind === 'invalid') {
         setError({
           action: recording,
-          message: `${formatChord(result.chord)} can't be a shortcut: add Ctrl or Alt, or use an F-key.`,
+          message: unbindableReason(result.chord) ?? `${formatChord(result.chord)} can't be a shortcut.`,
         });
         return;
       }
-      const { chords, overrides, onChange } = latest.current;
+      const { chords, edit } = latest.current;
       const chord = result.chord;
       setRecording(null);
       setError(null);
@@ -85,10 +110,13 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
       if (owners.length > 0) {
         setPending({ action: recording, chord, owners });
       } else {
-        onChange(assignChord(overrides, recording, chord));
+        edit(recording, (current) => assignChord(current, recording, chord));
       }
     };
-    const stop = () => setRecording(null);
+    const stop = () => {
+      setRecording(null);
+      setError(null);
+    };
 
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('blur', stop);
@@ -136,7 +164,8 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
           type="button"
           onClick={() => {
             setPending(null);
-            onChange({});
+            setError(null);
+            edit('', () => ({}));
           }}
           disabled={Object.keys(overrides).length === 0}
           style={smallButton(Object.keys(overrides).length === 0)}
@@ -172,6 +201,7 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
               const list = chords.get(def.action) ?? [];
               const overridden = Object.prototype.hasOwnProperty.call(overrides, def.action);
               const isRecording = recording === def.action;
+              const roomForKey = canAddChord(overrides, def.action);
               return (
                 <div key={def.action} style={row}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 24 }}>
@@ -200,7 +230,7 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
                             type="button"
                             aria-label={`Remove ${formatChord(chord)} from ${def.label}`}
                             title="Remove this key"
-                            onClick={() => onChange(removeChord(overrides, def.action, chord))}
+                            onClick={() => edit(def.action, (current) => removeChord(current, def.action, chord))}
                             style={chipX}
                           >
                             <X size={10} />
@@ -217,7 +247,9 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
                       type="button"
                       className="icon-btn"
                       aria-label={`Add a key for ${def.label}`}
-                      title="Add a key"
+                      title={roomForKey || isRecording ? 'Add a key' : `At most ${MAX_KEYS_PER_ACTION} keys: remove one first`}
+                      disabled={!roomForKey && !isRecording}
+                      style={{ opacity: roomForKey || isRecording ? 1 : 0.3 }}
                       onClick={() => (isRecording ? setRecording(null) : startRecording(def.action))}
                     >
                       <Plus size={13} />
@@ -229,7 +261,7 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
                       title={`Reset to default (${def.defaults.join(' / ') || 'unbound'})`}
                       disabled={!overridden}
                       style={{ opacity: overridden ? 1 : 0.3 }}
-                      onClick={() => onChange(resetAction(overrides, def.action))}
+                      onClick={() => edit(def.action, (current) => resetAction(current, def.action))}
                     >
                       <RotateCcw size={12} />
                     </button>
@@ -248,8 +280,9 @@ export const ShortcutEditor: React.FC<Props> = ({ overrides, onChange }) => {
                         type="button"
                         style={smallButton(false)}
                         onClick={() => {
-                          onChange(assignChord(overrides, pending.action, pending.chord));
+                          const { action, chord } = pending;
                           setPending(null);
+                          edit(action, (current) => assignChord(current, action, chord));
                         }}
                       >
                         Replace

@@ -26,6 +26,7 @@ class TerminalRegistry {
   private currentSettings: AppSettings | null = null;
   private onLinkClick: ((url: string, surfaceId: string) => void) | null = null;
   private shortcutMap: ShortcutMap = buildShortcutMap();
+  private shortcutOverrides: AppSettings['shortcuts'] | undefined;
 
   constructor() {
     window.unimux.onPtyData((surfaceId, data) => {
@@ -268,7 +269,10 @@ class TerminalRegistry {
 
   updateSettingsAndTheme(settings: AppSettings, theme: ThemePalette): void {
     this.currentSettings = settings;
-    this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {});
+    if (settings.shortcuts !== this.shortcutOverrides) {
+      this.shortcutOverrides = settings.shortcuts;
+      this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {});
+    }
     for (const entry of this.entries.values()) {
       entry.terminal.options.fontFamily = settings.fontFamily;
       entry.terminal.options.fontSize = settings.fontSize;

@@ -254,7 +254,10 @@ export const SettingsModal: React.FC = () => {
           {/* Keyboard shortcuts */}
           <section>
             <SectionTitle>Keyboard Shortcuts</SectionTitle>
-            <ShortcutEditor overrides={settings.shortcuts ?? {}} onChange={(next) => update({ shortcuts: next })} />
+            <ShortcutEditor
+              saved={settings.shortcuts ?? {}}
+              onSave={(next) => window.unimux.updateSettings({ shortcuts: next })}
+            />
           </section>
 
           {/* CLI & Socket Info */}
