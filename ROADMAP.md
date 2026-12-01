@@ -25,11 +25,11 @@ Electron + React + TypeScript + xterm.js + node-pty.
 - [ ] **A0. Foundations and urgent fixes**
   - [x] `git init`, `.gitignore`, `.gitattributes`, baseline commit.
   - CLI commands target the **calling pane** by default. When `--workspace`/`--pane`/`--surface` are absent, `send`, `send-key`, `read-screen`, `notify`, `set-status`, `log`, `set-progress` etc. resolve from the caller's `UNIMUX_SURFACE_ID`/`UNIMUX_WORKSPACE_ID`, not the workspace the user is looking at. Notifications from a background pane go to that pane and stay unread.
-  - Stop stealing shell keys: Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, Ctrl+1–9, Ctrl+= / − / 0 must reach the terminal.
   - Paste uses bracketed paste mode (`terminal.paste()`), so a multi-line paste doesn't run each line at once.
-  - Adopt the shortcut table at the end of this file, including **Ctrl+Shift+1–9 to switch workspace** (not Ctrl+Alt, which is AltGr on many keyboards). One shared shortcut definition is used by both main's `before-input-event` and the xterm key handler.
-  - Rebindable shortcuts in Settings, with clashes shown. If this is large, it gets its own commit straight after A0.
-  - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags), shortcut matching, no clashes in the default map.
+  - **Keep the current shortcuts exactly as they are** (see the table at the end of this file).
+  - **One shared shortcut map**, used by both main's `before-input-event` intercept and the xterm key handler's passthrough list, so every key is either an app shortcut or reaches the terminal, never half of each. Today they disagree: xterm swallows Ctrl+Shift+K but main has no action for it, so the key does nothing.
+  - Rebindable shortcuts in Settings, with clashes shown, so any key (including Ctrl+D/W/K/B/N/T) can be changed or freed for the shell. If this is large, it gets its own commit straight after A0.
+  - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags); every key in the map is intercepted by main *and* skipped by xterm, and no other key is; no clashes in the default map; a rebound key moves in both places.
 
 - [ ] **A1. Use only unimux names**
   - Keep only the unimux CLI wrappers (`bin/unimux`, `bin/unimux.cmd`, `bin/unimux.js`) and `UNIMUX_*` environment variables.
@@ -93,7 +93,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 - [ ] **B3. Getting your attention**
   - Waiting pane: amber ring that pulses (static ring with reduced motion). Sidebar card badge with the message.
-  - Jump to waiting: `Ctrl+Shift+U`, cycling oldest first.
+  - Jump to waiting: `Ctrl+Shift+J`, cycling oldest first. (`Ctrl+Shift+U` stays as jump to latest unread.)
   - Notification drawer (`Ctrl+Shift+I`): pane, message and time for each alert. Enter or click jumps to the pane. Mark read; clear all.
   - When the window isn't focused: Windows toast (clicking it focuses the pane) and taskbar flash (`BrowserWindow.flashFrame`). Optional sound.
   - Each alert type can be turned off in Settings. Do-not-disturb toggle.
@@ -224,28 +224,45 @@ Unit tests are written with each item above. This phase covers what's left:
 
 ## Keyboard shortcuts
 
-Adopted in A0. All rebindable in Settings, with clashes shown. The shortcuts modal lists all of them. Plain Ctrl+letter keys are left to the terminal.
+The current bindings are kept as they are. New features get keys that don't clash with them. Everything becomes rebindable in Settings (A0), with clashes shown, and the shortcuts modal lists all of them.
+
+Note: the current bindings take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, Ctrl+1–9 and Ctrl+Tab, so the shell never sees those keys (e.g. Ctrl+D as end-of-input). Rebind them to give them back to the terminal.
+
+**Current (kept)**
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+D` | Split right |
-| `Ctrl+Shift+S` | Split down |
+| `Ctrl+N` | New workspace |
+| `Ctrl+1`–`9` | Switch to workspace 1–9 |
+| `Ctrl+Shift+]` / `Ctrl+Shift+[` | Next / previous workspace |
+| `Ctrl+B` | Toggle sidebar |
+| `Ctrl+D` | Split right |
+| `Ctrl+Shift+D` | Split down |
+| `Ctrl+Shift+B` | Browser split |
+| `Ctrl+T` | New terminal tab |
+| `Ctrl+W` | Close tab (surface) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+Arrows` | Move focus |
-| `Alt+Shift+Arrows` | Resize pane |
-| `Alt+1`–`9` | Jump to pane |
-| `Ctrl+Shift+1`–`9` | Switch workspace |
-| `Ctrl+Shift+Z` | Zoom |
-| `Ctrl+Shift+W` | Close pane |
-| `Ctrl+Shift+K` | Clear scrollback |
-| `Ctrl+Shift+B` | Toggle sidebar |
-| `Ctrl+Shift+U` | Jump to waiting agent |
+| `Ctrl+Shift+Z` | Zoom pane |
+| `Ctrl+K` / `Ctrl+Shift+P` | Command palette |
+| `Ctrl+Shift+F` | Find in terminal |
+| `Ctrl+Shift+U` | Jump to latest unread |
 | `Ctrl+Shift+I` | Notifications |
-| `Ctrl+Shift+P` | Command palette |
-| `Ctrl+Shift+T` | New tab |
-| `Ctrl+Tab` | Next tab |
-| `Ctrl+Shift+N` | New agent + worktree |
-| `Ctrl+Shift+A` | Fleet view |
-| `Ctrl+Shift+F` | Find |
-| `Ctrl+Shift+G` | Search all panes |
-| `Ctrl+Shift+L` | Browser split |
-| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste (exists) |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Font size up / down / reset |
+| `Ctrl+,` | Settings |
+| `Ctrl+/` | Keyboard shortcuts |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste (terminal) |
+
+**New (for roadmap features)**
+
+| Keys | Action | Item |
+| --- | --- | --- |
+| `Ctrl+Shift+J` | Jump to waiting agent (oldest first) | B3 |
+| `Ctrl+Shift+N` | New agent + worktree | D1 |
+| `Ctrl+Shift+A` | Fleet view | D2 |
+| `Ctrl+Shift+G` | Search all panes | E5 |
+| `Ctrl+Shift+W` | Close pane (all its tabs) | E11 |
+| `Ctrl+Shift+K` | Clear scrollback (key is dead today) | A0 |
+| `Alt+Shift+Arrows` | Resize pane | E11 |
+| `Alt+1`–`9` | Jump to pane 1–9 in the workspace | E11 |
+| `Esc` | Stop broadcast input (only while broadcast is on) | E7 |
