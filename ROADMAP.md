@@ -26,8 +26,8 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - [x] `git init`, `.gitignore`, `.gitattributes`, baseline commit.
   - [x] CLI commands target the **calling pane** by default. When `--workspace`/`--pane`/`--surface` are absent, `send`, `send-key`, `read-screen`, `notify`, `set-status`, `log`, `set-progress` etc. resolve from the caller's `UNIMUX_SURFACE_ID`/`UNIMUX_WORKSPACE_ID`, not the workspace the user is looking at. Notifications from a background pane go to that pane and stay unread.
   - [x] Paste uses bracketed paste mode (`terminal.paste()`), so a multi-line paste doesn't run each line at once.
-  - [ ] **Keep the current shortcuts exactly as they are** (see the table at the end of this file).
-  - [ ] **One shared shortcut map**, used by both main's `before-input-event` intercept and the xterm key handler's passthrough list, so every key is either an app shortcut or reaches the terminal, never half of each. Today they disagree: xterm swallows Ctrl+Shift+K but main has no action for it, so the key does nothing.
+  - [x] **Keep the current shortcuts exactly as they are** (see the table at the end of this file).
+  - [x] **One shared shortcut map** (`src/shared/shortcuts.ts`), used by both main's `before-input-event` intercept and the xterm key handler's passthrough list, so every key is either an app shortcut or reaches the terminal, never half of each. Fixed: xterm swallowed Ctrl+Shift+K with no action (now Clear scrollback); Ctrl+Shift+] / [ never matched because Shift turns the key into } / {.
   - [ ] Rebindable shortcuts in Settings, with clashes shown, so any key (including Ctrl+D/W/K/B/N/T) can be changed or freed for the shell. If this is large, it gets its own commit straight after A0.
   - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags); every key in the map is intercepted by main *and* skipped by xterm, and no other key is; no clashes in the default map; a rebound key moves in both places.
 
@@ -262,7 +262,7 @@ Note: the current bindings take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, 
 | `Ctrl+Shift+A` | Fleet view | D2 |
 | `Ctrl+Shift+G` | Search all panes | E5 |
 | `Ctrl+Shift+W` | Close pane (all its tabs) | E11 |
-| `Ctrl+Shift+K` | Clear scrollback (key is dead today) | A0 |
+| `Ctrl+Shift+K` | Clear scrollback (done) | A0 |
 | `Alt+Shift+Arrows` | Resize pane | E11 |
 | `Alt+1`–`9` | Jump to pane 1–9 in the workspace | E11 |
 | `Esc` | Stop broadcast input (only while broadcast is on) | E7 |

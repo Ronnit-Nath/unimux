@@ -91,6 +91,10 @@ export const App: React.FC = () => {
               : activePane.activeSurfaceId,
           );
         }
+      } else if (action === 'clear-scrollback') {
+        if (activePane && snap.surfaces[activePane.activeSurfaceId]?.type === 'terminal') {
+          terminalRegistry.clearTerminal(activePane.activeSurfaceId);
+        }
       } else if (action === 'split-right') {
         void window.unimux.splitPane({ orientation: 'right' });
       } else if (action === 'split-down') {

@@ -1,49 +1,52 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import {
+  SHORTCUT_DEFS,
+  effectiveChords,
+  formatChord,
+  type ShortcutGroup,
+  type ShortcutOverrides,
+} from '@shared/shortcuts';
 
-const SHORTCUT_GROUPS = [
-  {
-    title: 'Workspaces & Sidebar',
-    items: [
-      ['New Workspace', 'Ctrl+N'],
-      ['Switch Workspace 1-9', 'Ctrl+1 .. 9'],
-      ['Next / Previous Workspace', 'Ctrl+Shift+] / ['],
-      ['Toggle Sidebar', 'Ctrl+B'],
-    ],
-  },
-  {
-    title: 'Panes & Surfaces',
-    items: [
-      ['Split Right', 'Ctrl+D'],
-      ['Split Down', 'Ctrl+Shift+D'],
-      ['New Terminal Tab', 'Ctrl+T'],
-      ['Split Browser Pane', 'Ctrl+Shift+B'],
-      ['Close Current Surface', 'Ctrl+W'],
-      ['Focus Adjacent Pane', 'Alt+Arrow'],
-      ['Next / Previous Tab', 'Ctrl+Tab / Ctrl+Shift+Tab'],
-      ['Zoom / Restore Pane', 'Ctrl+Shift+Z'],
-    ],
-  },
-  {
-    title: 'Terminal & Overlays',
-    items: [
-      ['Command Palette', 'Ctrl+Shift+P'],
-      ['Find in Terminal', 'Ctrl+Shift+F'],
-      ['Jump to Latest Unread', 'Ctrl+Shift+U'],
-      ['Notification Center', 'Ctrl+Shift+I'],
-      ['Zoom Font In / Out / Reset', 'Ctrl+= / - / 0'],
-      ['Settings', 'Ctrl+,'],
-      ['Keyboard Shortcuts', 'Ctrl+/'],
-    ],
-  },
-];
+const GROUP_ORDER: ShortcutGroup[] = ['Workspaces', 'Panes & Tabs', 'Terminal', 'General'];
+
+interface Row {
+  label: string;
+  keys: string;
+}
+
+/** Rows per group, generated from the shared shortcut definitions and the effective bindings. */
+function buildGroups(overrides: ShortcutOverrides): Array<{ title: string; rows: Row[] }> {
+  const chords = effectiveChords(overrides);
+  const keysFor = (action: string) => (chords.get(action) ?? []).map(formatChord).join(' / ') || 'Unbound';
+
+  return GROUP_ORDER.map((group) => {
+    const defs = SHORTCUT_DEFS.filter((d) => d.group === group);
+    const rows: Row[] = [];
+    const workspaceDefs = defs.filter((d) => d.action.startsWith('workspace-'));
+    // Collapse "Switch to Workspace 1..9" into one row while it follows the Ctrl+N pattern.
+    const collapsible = workspaceDefs.length === 9 && workspaceDefs.every((d, i) => {
+      const c = chords.get(d.action) ?? [];
+      return c.length === 1 && c[0] === `ctrl+${i + 1}`;
+    });
+    for (const def of defs) {
+      if (collapsible && def.action.startsWith('workspace-')) {
+        if (def.action === 'workspace-1') rows.push({ label: 'Switch Workspace 1-9', keys: 'Ctrl+1 .. 9' });
+        continue;
+      }
+      rows.push({ label: def.label, keys: keysFor(def.action) });
+    }
+    return { title: group, rows };
+  });
+}
 
 export const ShortcutsModal: React.FC = () => {
   const open = useMuxStore((s) => s.shortcutsOpen);
   const setOpen = useMuxStore((s) => s.setShortcutsOpen);
 
   if (!open) return null;
+  const groups = buildGroups({});
 
   return (
     <div
@@ -92,7 +95,7 @@ export const ShortcutsModal: React.FC = () => {
         </div>
 
         <div style={{ overflowY: 'auto', padding: 18, display: 'grid', gridTemplateColumns: '1fr', gap: 16 }}>
-          {SHORTCUT_GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group.title}>
               <div
                 style={{
@@ -107,7 +110,7 @@ export const ShortcutsModal: React.FC = () => {
                 {group.title}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                {group.items.map(([label, shortcut]) => (
+                {group.rows.map(({ label, keys }) => (
                   <div
                     key={label}
                     style={{
@@ -121,7 +124,7 @@ export const ShortcutsModal: React.FC = () => {
                     }}
                   >
                     <span style={{ fontSize: 12 }}>{label}</span>
-                    <span className="kbd-badge">{shortcut}</span>
+                    <span className="kbd-badge">{keys}</span>
                   </div>
                 ))}
               </div>

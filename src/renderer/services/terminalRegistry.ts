@@ -4,6 +4,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
+import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/shortcuts';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 
 interface TerminalEntry {
@@ -24,6 +25,7 @@ class TerminalRegistry {
   private entries = new Map<string, TerminalEntry>();
   private currentSettings: AppSettings | null = null;
   private onLinkClick: ((url: string, surfaceId: string) => void) | null = null;
+  private shortcutMap: ShortcutMap = buildShortcutMap();
 
   constructor() {
     window.unimux.onPtyData((surfaceId, data) => {
@@ -98,23 +100,25 @@ class TerminalRegistry {
       const alt = ev.altKey;
       const key = ev.key.toLowerCase();
 
-      // Let Unimux global shortcuts bubble without xterm eating them.
-      if (
-        (ctrl && !alt && !shift && ['b', 'd', 'n', 't', 'w', ',', '/', '=', '-', '0', 'tab'].includes(key)) ||
-        (ctrl && !alt && !shift && /^[1-9]$/.test(key)) ||
-        (ctrl && !alt && shift && ['p', 'k', 'u', 'i', 'z', 'f', 'd', 'b', 'tab', '[', ']'].includes(key)) ||
-        (alt && !ctrl && !shift && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key))
-      ) {
-        return false;
-      }
+      // App shortcuts come from the same map main intercepts with, so a key is either an
+      // app shortcut (main handles it; xterm must not) or goes to the terminal.
+      const shortcut = matchShortcut(this.shortcutMap, {
+        key: ev.key,
+        code: ev.code,
+        ctrl: ev.ctrlKey,
+        meta: ev.metaKey,
+        shift,
+        alt,
+      });
+      if (shortcut?.scope === 'app') return false;
 
-      // Copy / Paste handling
-      if (ctrl && shift && key === 'c') {
+      // Terminal-local copy / paste
+      if (shortcut?.action === 'copy') {
         const sel = terminal.getSelection();
         if (sel) void navigator.clipboard.writeText(sel);
         return false;
       }
-      if (ctrl && shift && key === 'v') {
+      if (shortcut?.action === 'paste') {
         void this.pasteFromClipboard(surface.id);
         return false;
       }

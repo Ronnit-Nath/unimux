@@ -7,6 +7,7 @@ import {
   shell,
   webContents,
 } from 'electron';
+import { buildShortcutMap, matchAppShortcut } from '../../src/shared/shortcuts';
 import { collectSurfaceIds } from '../../src/shared/splitTree';
 import type {
   AppSettings,
@@ -31,6 +32,7 @@ let controlServer: ControlServer | null = null;
 let metadataTimer: NodeJS.Timeout | null = null;
 
 const ptyManager = new PtyManager();
+const shortcutMap = buildShortcutMap();
 const pendingBrowserRequests = new Map<
   string,
   { resolve: (resp: BrowserBridgeResponse) => void; timer: NodeJS.Timeout }
@@ -84,49 +86,18 @@ function forwardBrowserBridge(req: BrowserBridgeRequest): Promise<BrowserBridgeR
 function handleShortcutInput(event: Electron.Event, input: Electron.Input): void {
   if (input.type !== 'keyDown') return;
 
-  const ctrl = input.control || input.meta;
-  const shift = input.shift;
-  const alt = input.alt;
-  const key = input.key.toLowerCase();
-
-  const emitAction = (action: string) => {
+  // Same map the xterm key handler skips with (src/shared/shortcuts.ts).
+  const shortcut = matchAppShortcut(shortcutMap, {
+    key: input.key,
+    code: input.code,
+    ctrl: input.control,
+    meta: input.meta,
+    shift: input.shift,
+    alt: input.alt,
+  });
+  if (shortcut) {
     event.preventDefault();
-    sendToRenderer('mux:shortcut', action);
-  };
-
-  if (ctrl && !alt && !shift && key === 'b') return emitAction('toggle-sidebar');
-  if (ctrl && !alt && shift && key === 'p') return emitAction('command-palette');
-  if (ctrl && !alt && !shift && key === 'k') return emitAction('command-palette');
-  if (ctrl && !alt && shift && key === 'u') return emitAction('jump-unread');
-  if (ctrl && !alt && shift && key === 'i') return emitAction('toggle-notifications');
-  if (ctrl && !alt && shift && key === 'z') return emitAction('toggle-zoom');
-  if (ctrl && !alt && shift && key === 'f') return emitAction('find-in-terminal');
-  if (ctrl && !alt && !shift && key === 'd') return emitAction('split-right');
-  if (ctrl && !alt && shift && key === 'd') return emitAction('split-down');
-  if (ctrl && !alt && !shift && key === 'n') return emitAction('new-workspace');
-  if (ctrl && !alt && !shift && key === 't') return emitAction('new-surface');
-  if (ctrl && !alt && shift && key === 'b') return emitAction('new-browser');
-  if (ctrl && !alt && !shift && key === 'w') return emitAction('close-surface');
-  if (ctrl && !alt && !shift && key === ',') return emitAction('open-settings');
-  if (ctrl && !alt && !shift && key === '/') return emitAction('open-shortcuts');
-
-  if (ctrl && !alt && !shift && key === 'tab') return emitAction('next-surface');
-  if (ctrl && !alt && shift && key === 'tab') return emitAction('prev-surface');
-  if (ctrl && !alt && shift && key === ']') return emitAction('next-workspace');
-  if (ctrl && !alt && shift && key === '[') return emitAction('prev-workspace');
-  if (ctrl && !alt && !shift && key === '=') return emitAction('zoom-in');
-  if (ctrl && !alt && !shift && key === '-') return emitAction('zoom-out');
-  if (ctrl && !alt && !shift && key === '0') return emitAction('zoom-reset');
-
-  if (ctrl && !alt && !shift && /^[1-9]$/.test(key)) {
-    return emitAction(`workspace-${key}`);
-  }
-
-  if (alt && !ctrl && !shift) {
-    if (key === 'arrowleft') return emitAction('focus-left');
-    if (key === 'arrowright') return emitAction('focus-right');
-    if (key === 'arrowup') return emitAction('focus-up');
-    if (key === 'arrowdown') return emitAction('focus-down');
+    sendToRenderer('mux:shortcut', shortcut.action);
   }
 }
 
