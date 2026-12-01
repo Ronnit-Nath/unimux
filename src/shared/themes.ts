@@ -314,6 +314,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   confirmCloseRunningPane: false,
   restoreSessionOnLaunch: true,
+  shortcuts: {},
 };
 
 export function getThemeById(id: string): ThemePalette {

@@ -14,6 +14,7 @@ import {
   Settings,
   Terminal,
 } from 'lucide-react';
+import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 
@@ -50,13 +51,14 @@ export const CommandPalette: React.FC = () => {
     if (!snapshot) return [];
     const activeWs =
       snapshot.workspaces.find((w) => w.id === snapshot.activeWorkspaceId) ?? snapshot.workspaces[0];
+    const hint = (action: string) => shortcutHint(action, snapshot.settings.shortcuts) || undefined;
 
     const base: PaletteAction[] = [
       {
         id: 'new-workspace',
         label: 'New Workspace',
         category: 'Workspace',
-        shortcut: 'Ctrl+N',
+        shortcut: hint('new-workspace'),
         icon: <FolderPlus size={14} />,
         run: () => void window.unimux.createWorkspace(),
       },
@@ -64,7 +66,7 @@ export const CommandPalette: React.FC = () => {
         id: 'split-right',
         label: 'Split Pane Right',
         category: 'Pane',
-        shortcut: 'Ctrl+D',
+        shortcut: hint('split-right'),
         icon: <Columns2 size={14} />,
         run: () => void window.unimux.splitPane({ orientation: 'right' }),
       },
@@ -72,7 +74,7 @@ export const CommandPalette: React.FC = () => {
         id: 'split-down',
         label: 'Split Pane Down',
         category: 'Pane',
-        shortcut: 'Ctrl+Shift+D',
+        shortcut: hint('split-down'),
         icon: <Rows2 size={14} />,
         run: () => void window.unimux.splitPane({ orientation: 'down' }),
       },
@@ -80,7 +82,7 @@ export const CommandPalette: React.FC = () => {
         id: 'new-terminal-tab',
         label: 'New Terminal Tab in Current Pane',
         category: 'Surface',
-        shortcut: 'Ctrl+T',
+        shortcut: hint('new-surface'),
         icon: <Plus size={14} />,
         run: () => void window.unimux.createSurfaceInPane({ surfaceType: 'terminal' }),
       },
@@ -88,7 +90,7 @@ export const CommandPalette: React.FC = () => {
         id: 'split-browser',
         label: 'Open Embedded Browser Split',
         category: 'Browser',
-        shortcut: 'Ctrl+Shift+B',
+        shortcut: hint('new-browser'),
         icon: <Globe size={14} />,
         run: () =>
           void window.unimux.splitPane({
@@ -101,7 +103,7 @@ export const CommandPalette: React.FC = () => {
         id: 'toggle-zoom',
         label: 'Toggle Pane Zoom / Maximize',
         category: 'Pane',
-        shortcut: 'Ctrl+Shift+Z',
+        shortcut: hint('toggle-zoom'),
         icon: <Maximize2 size={14} />,
         run: () => void window.unimux.toggleZoomPane(),
       },
@@ -116,7 +118,7 @@ export const CommandPalette: React.FC = () => {
         id: 'toggle-sidebar',
         label: snapshot.settings.sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar',
         category: 'View',
-        shortcut: 'Ctrl+B',
+        shortcut: hint('toggle-sidebar'),
         icon: <PanelLeft size={14} />,
         run: () =>
           void window.unimux.updateSettings({
@@ -127,7 +129,7 @@ export const CommandPalette: React.FC = () => {
         id: 'jump-unread',
         label: 'Jump to Latest Unread Notification',
         category: 'Notifications',
-        shortcut: 'Ctrl+Shift+U',
+        shortcut: hint('jump-unread'),
         icon: <Bell size={14} />,
         run: () => void window.unimux.jumpToLatestUnread(),
       },
@@ -135,7 +137,7 @@ export const CommandPalette: React.FC = () => {
         id: 'open-notifications',
         label: 'Open Notification Center',
         category: 'Notifications',
-        shortcut: 'Ctrl+Shift+I',
+        shortcut: hint('toggle-notifications'),
         icon: <Bell size={14} />,
         run: () => setNotificationsOpen(true),
       },
@@ -143,7 +145,7 @@ export const CommandPalette: React.FC = () => {
         id: 'open-settings',
         label: 'Open Settings',
         category: 'App',
-        shortcut: 'Ctrl+,',
+        shortcut: hint('open-settings'),
         icon: <Settings size={14} />,
         run: () => setSettingsOpen(true),
       },
@@ -151,7 +153,7 @@ export const CommandPalette: React.FC = () => {
         id: 'open-shortcuts',
         label: 'Show Keyboard Shortcuts',
         category: 'App',
-        shortcut: 'Ctrl+/',
+        shortcut: hint('open-shortcuts'),
         icon: <HelpCircle size={14} />,
         run: () => setShortcutsOpen(true),
       },
@@ -181,7 +183,7 @@ export const CommandPalette: React.FC = () => {
         id: `switch-ws-${ws.id}`,
         label: `Switch to Workspace ${idx + 1}: ${ws.customTitle ?? ws.title}`,
         category: 'Switch',
-        shortcut: idx < 9 ? `Ctrl+${idx + 1}` : undefined,
+        shortcut: idx < 9 ? hint(`workspace-${idx + 1}`) : undefined,
         icon: (
           <span
             style={{

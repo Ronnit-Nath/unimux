@@ -69,6 +69,8 @@ export interface UnimuxApi {
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+  /** Pause app shortcuts while Settings records a new key binding. */
+  setShortcutRecording: (recording: boolean) => void;
 
   // Browser Bridge (Main -> Renderer webview)
   onBrowserBridgeRequest: (cb: (req: BrowserBridgeRequest) => void) => () => void;
@@ -139,6 +141,7 @@ const api: UnimuxApi = {
   triggerTestNotification: () => ipcRenderer.invoke('mux:test-notify'),
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
+  setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),
 
   onBrowserBridgeRequest: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, req: BrowserBridgeRequest) => cb(req);

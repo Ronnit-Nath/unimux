@@ -14,6 +14,7 @@ import { collectPanes, collectSurfaceIds } from '@shared/splitTree';
 import { WORKSPACE_COLORS } from '@shared/themes';
 import type { Workspace } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 
 function formatPathShort(p: string): string {
   if (!p) return '';
@@ -24,6 +25,7 @@ function formatPathShort(p: string): string {
 
 export const Sidebar: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
+  const { hint, withHint } = useShortcutHint();
   const [editingWsId, setEditingWsId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
@@ -122,7 +124,7 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="New Workspace (Ctrl+N)"
+            title={withHint('New Workspace', 'new-workspace')}
             onClick={() => void window.unimux.createWorkspace()}
           >
             <Plus size={14} />
@@ -251,7 +253,7 @@ export const Sidebar: React.FC = () => {
             <BellRing size={13} style={{ color: 'var(--accent)' }} />
             <span>Jump to Unread</span>
           </span>
-          <span className="kbd-badge">Ctrl+Shift+U</span>
+          {hint('jump-unread') && <span className="kbd-badge">{hint('jump-unread')}</span>}
         </button>
       )}
 

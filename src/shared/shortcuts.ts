@@ -242,6 +242,126 @@ export function matchAppShortcut(map: ShortcutMap, input: KeyInput): ShortcutDef
   return def && def.scope === 'app' ? def : null;
 }
 
+// ---------------------------------------------------------------------------
+// Rebinding
+
+const NON_BINDABLE_KEYS = new Set([
+  'control', 'shift', 'alt', 'meta', 'os', 'altgraph', 'capslock', 'numlock', 'scrolllock',
+  'fn', 'dead', 'process', 'unidentified', 'compose',
+]);
+
+function splitChord(chord: string): { ctrl: boolean; alt: boolean; shift: boolean; key: string } {
+  const parts = chord.split('+');
+  let key = parts.pop() ?? '';
+  if (key === '' && chord.endsWith('++')) key = '+';
+  return { ctrl: parts.includes('ctrl'), alt: parts.includes('alt'), shift: parts.includes('shift'), key };
+}
+
+/**
+ * A chord a user may bind: it needs Ctrl or Alt (so it can't break typing), unless it's a
+ * function key. Bare Escape stays reserved for closing dialogs.
+ */
+export function isBindableChord(chord: string): boolean {
+  const { ctrl, alt, key } = splitChord(chord);
+  if (!key || NON_BINDABLE_KEYS.has(key)) return false;
+  if (/^f([1-9]|1\d|2[0-4])$/.test(key)) return true;
+  return ctrl || alt;
+}
+
+const MAX_KEYS_PER_ACTION = 4;
+
+/**
+ * Validate overrides from settings.json or the renderer. Unknown actions and invalid or unbindable
+ * keys are dropped; accelerators are normalised ("shift+ctrl+d" -> "Ctrl+Shift+D"). An explicit
+ * empty list (unbound) is kept, but a list whose entries are all invalid is dropped so the action
+ * falls back to its defaults: a corrupt file must never silently unbind a key.
+ */
+export function sanitizeShortcutOverrides(raw: unknown): ShortcutOverrides {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: ShortcutOverrides = {};
+  for (const [action, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!DEF_BY_ACTION.has(action) || !Array.isArray(value)) continue;
+    if (value.length === 0) {
+      result[action] = [];
+      continue;
+    }
+    const chords: string[] = [];
+    for (const entry of value) {
+      if (typeof entry !== 'string') continue;
+      const chord = parseAccelerator(entry);
+      if (chord && isBindableChord(chord) && !chords.includes(chord)) chords.push(chord);
+    }
+    if (chords.length > 0) result[action] = chords.slice(0, MAX_KEYS_PER_ACTION).map(formatChord);
+  }
+  return result;
+}
+
+function currentAccelerators(overrides: ShortcutOverrides, action: string): string[] {
+  if (Object.prototype.hasOwnProperty.call(overrides, action)) return overrides[action];
+  return DEF_BY_ACTION.get(action)?.defaults ?? [];
+}
+
+/** Drop overrides that equal the defaults, so settings.json only records real changes. */
+function compact(overrides: ShortcutOverrides): ShortcutOverrides {
+  const result: ShortcutOverrides = {};
+  for (const [action, accels] of Object.entries(overrides)) {
+    const defaults = (DEF_BY_ACTION.get(action)?.defaults ?? []).map(parseAccelerator);
+    const chords = accels.map(parseAccelerator);
+    const same = chords.length === defaults.length && chords.every((c, i) => c === defaults[i]);
+    if (!same) result[action] = accels;
+  }
+  return result;
+}
+
+/**
+ * Bind `chord` to `action` (in addition to its other keys). Any other action using the chord
+ * loses it, so the result never has a clash on that chord.
+ */
+export function assignChord(overrides: ShortcutOverrides, action: string, chord: string): ShortcutOverrides {
+  const next: ShortcutOverrides = { ...overrides };
+  for (const [other, chords] of effectiveChords(overrides)) {
+    if (other !== action && chords.includes(chord)) {
+      next[other] = currentAccelerators(overrides, other).filter((a) => parseAccelerator(a) !== chord);
+    }
+  }
+  const own = currentAccelerators(overrides, action).filter((a) => parseAccelerator(a) !== chord);
+  next[action] = [...own, formatChord(chord)].slice(-MAX_KEYS_PER_ACTION);
+  return compact(next);
+}
+
+export function removeChord(overrides: ShortcutOverrides, action: string, chord: string): ShortcutOverrides {
+  const next = { ...overrides };
+  next[action] = currentAccelerators(overrides, action).filter((a) => parseAccelerator(a) !== chord);
+  return compact(next);
+}
+
+export function resetAction(overrides: ShortcutOverrides, action: string): ShortcutOverrides {
+  const next = { ...overrides };
+  delete next[action];
+  return next;
+}
+
+export type RecordingResult =
+  | { kind: 'pending' } // only modifiers so far
+  | { kind: 'cancel' } // bare Escape
+  | { kind: 'invalid'; chord: string }
+  | { kind: 'chord'; chord: string };
+
+/** Interpret a keydown while the settings UI is recording a new binding. */
+export function chordFromRecording(input: KeyInput): RecordingResult {
+  const key = normalizeKey(input.key, input.code);
+  if (NON_BINDABLE_KEYS.has(key)) return { kind: 'pending' };
+  const chord = chordFromInput(input);
+  if (chord === 'escape') return { kind: 'cancel' };
+  return isBindableChord(chord) ? { kind: 'chord', chord } : { kind: 'invalid', chord };
+}
+
+/** Display string for an action's first key, or '' when unbound. */
+export function shortcutHint(action: string, overrides: ShortcutOverrides = {}): string {
+  const first = effectiveChords(overrides).get(action)?.[0];
+  return first ? formatChord(first) : '';
+}
+
 export interface ShortcutConflict {
   chord: string;
   actions: string[];

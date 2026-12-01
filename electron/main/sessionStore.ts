@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
+import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
 import type { AppSettings, LayoutNode, Surface, Workspace } from '../../src/shared/types';
 
@@ -43,6 +44,7 @@ export class SessionStore {
         lineHeight: clampNumber(raw.lineHeight, 1.0, 2.2, DEFAULT_SETTINGS.lineHeight),
         scrollback: clampNumber(raw.scrollback, 500, 100000, DEFAULT_SETTINGS.scrollback),
         sidebarWidth: clampNumber(raw.sidebarWidth, 180, 520, DEFAULT_SETTINGS.sidebarWidth),
+        shortcuts: sanitizeShortcutOverrides(raw.shortcuts),
       };
     } catch {
       return { ...DEFAULT_SETTINGS };

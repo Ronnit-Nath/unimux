@@ -1,6 +1,7 @@
 import React from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { useShortcutOverrides } from '@renderer/hooks/useShortcutHint';
 import {
   SHORTCUT_DEFS,
   effectiveChords,
@@ -45,8 +46,10 @@ export const ShortcutsModal: React.FC = () => {
   const open = useMuxStore((s) => s.shortcutsOpen);
   const setOpen = useMuxStore((s) => s.setShortcutsOpen);
 
+  const overrides = useShortcutOverrides();
+
   if (!open) return null;
-  const groups = buildGroups({});
+  const groups = buildGroups(overrides);
 
   return (
     <div

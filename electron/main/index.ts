@@ -7,7 +7,6 @@ import {
   shell,
   webContents,
 } from 'electron';
-import { buildShortcutMap, matchAppShortcut } from '../../src/shared/shortcuts';
 import { collectSurfaceIds } from '../../src/shared/splitTree';
 import type {
   AppSettings,
@@ -23,6 +22,7 @@ import { MuxStateManager } from './muxState';
 import type { OscEvent } from './oscParser';
 import { PtyManager } from './ptyManager';
 import { SessionStore } from './sessionStore';
+import { ShortcutRouter } from './shortcutRouter';
 import { detectShellProfiles } from './shellProfiles';
 import { collectWorkspaceMetadata } from './workspaceTracker';
 
@@ -32,7 +32,7 @@ let controlServer: ControlServer | null = null;
 let metadataTimer: NodeJS.Timeout | null = null;
 
 const ptyManager = new PtyManager();
-const shortcutMap = buildShortcutMap();
+const shortcutRouter = new ShortcutRouter();
 const pendingBrowserRequests = new Map<
   string,
   { resolve: (resp: BrowserBridgeResponse) => void; timer: NodeJS.Timeout }
@@ -84,10 +84,9 @@ function forwardBrowserBridge(req: BrowserBridgeRequest): Promise<BrowserBridgeR
 }
 
 function handleShortcutInput(event: Electron.Event, input: Electron.Input): void {
-  if (input.type !== 'keyDown') return;
-
   // Same map the xterm key handler skips with (src/shared/shortcuts.ts).
-  const shortcut = matchAppShortcut(shortcutMap, {
+  const action = shortcutRouter.route({
+    type: input.type,
     key: input.key,
     code: input.code,
     ctrl: input.control,
@@ -95,9 +94,9 @@ function handleShortcutInput(event: Electron.Event, input: Electron.Input): void
     shift: input.shift,
     alt: input.alt,
   });
-  if (shortcut) {
+  if (action) {
     event.preventDefault();
-    sendToRenderer('mux:shortcut', shortcut.action);
+    sendToRenderer('mux:shortcut', action);
   }
 }
 
@@ -129,6 +128,8 @@ function createWindow(): void {
   mainWindow.on('unmaximize', () => sendToRenderer('win:maximized', false));
 
   mainWindow.webContents.on('before-input-event', handleShortcutInput);
+  // A renderer reload must never leave shortcuts switched off by an unfinished key recording.
+  mainWindow.webContents.on('did-finish-load', () => shortcutRouter.setRecording(false));
 
   // Open external target=_blank links safely
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -313,7 +314,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle('mux:update-settings', (_e, patch: Partial<AppSettings>) => {
     const updated = muxState!.updateSettings(patch);
     ptyManager.setDefaultShellId(updated.defaultShellId);
+    shortcutRouter.setOverrides(updated.shortcuts);
     return updated;
+  });
+
+  ipcMain.on('shortcuts:set-recording', (_e, recording: unknown) => {
+    shortcutRouter.setRecording(recording === true);
   });
 
   ipcMain.on('browser:bridge-response', (_e, resp: BrowserBridgeResponse) => {
@@ -437,6 +443,7 @@ app.whenReady().then(async () => {
 
   const { socketPath } = getControlSocketPaths();
   muxState = new MuxStateManager(store, shellProfiles, socketPath);
+  shortcutRouter.setOverrides(muxState.getSettings().shortcuts);
   controlServer = new ControlServer(muxState, ptyManager, {
     onKillSurfaces: (ids) => ids.forEach((id) => ptyManager.kill(id)),
     onNotifyDesktop: showDesktopNotification,

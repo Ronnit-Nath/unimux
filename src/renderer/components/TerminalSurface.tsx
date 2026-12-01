@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import type { TerminalSurface as TerminalSurfaceModel } from '@shared/types';
 import { terminalRegistry } from '@renderer/services/terminalRegistry';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 
 interface Props {
   surface: TerminalSurfaceModel;
@@ -27,6 +28,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
   const theme = useMuxStore((s) => s.theme);
   const findSurfaceId = useMuxStore((s) => s.findTerminalSurfaceId);
   const setFindSurfaceId = useMuxStore((s) => s.setFindTerminalSurfaceId);
+  const { hint } = useShortcutHint();
 
   const [findQuery, setFindQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -213,7 +215,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
         >
           <ContextMenuItem
             label="Copy"
-            shortcut="Ctrl+Shift+C"
+            shortcut={hint('copy')}
             onClick={() => {
               terminalRegistry.copySelection(surface.id);
               setContextMenu(null);
@@ -221,7 +223,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           />
           <ContextMenuItem
             label="Paste"
-            shortcut="Ctrl+Shift+V"
+            shortcut={hint('paste')}
             onClick={() => {
               void terminalRegistry.pasteFromClipboard(surface.id);
               setContextMenu(null);
@@ -229,7 +231,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           />
           <ContextMenuItem
             label="Find in Terminal"
-            shortcut="Ctrl+Shift+F"
+            shortcut={hint('find-in-terminal')}
             onClick={() => {
               setFindSurfaceId(surface.id);
               setContextMenu(null);
@@ -245,7 +247,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           <div style={{ height: 1, background: 'var(--border)', margin: '3px 4px' }} />
           <ContextMenuItem
             label="Split Right"
-            shortcut="Ctrl+D"
+            shortcut={hint('split-right')}
             onClick={() => {
               void window.unimux.splitPane({ workspaceId, paneId, orientation: 'right' });
               setContextMenu(null);
@@ -253,7 +255,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           />
           <ContextMenuItem
             label="Split Down"
-            shortcut="Ctrl+Shift+D"
+            shortcut={hint('split-down')}
             onClick={() => {
               void window.unimux.splitPane({ workspaceId, paneId, orientation: 'down' });
               setContextMenu(null);
@@ -261,7 +263,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           />
           <ContextMenuItem
             label="Split Browser Pane"
-            shortcut="Ctrl+Shift+B"
+            shortcut={hint('new-browser')}
             onClick={() => {
               void window.unimux.splitPane({
                 workspaceId,

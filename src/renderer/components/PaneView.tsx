@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { PaneNode, Surface } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { BrowserSurfaceView } from './BrowserSurface';
 import { TerminalSurfaceView } from './TerminalSurface';
 
@@ -30,6 +31,7 @@ export const PaneView: React.FC<Props> = ({
   totalPanes,
 }) => {
   const surfaces = useMuxStore((s) => s.snapshot?.surfaces ?? {});
+  const { withHint } = useShortcutHint();
   const [editingSurfaceId, setEditingSurfaceId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -208,7 +210,7 @@ export const PaneView: React.FC<Props> = ({
                   <button
                     type="button"
                     className="icon-btn"
-                    title="Close Tab (Ctrl+W)"
+                    title={withHint('Close Tab', 'close-surface')}
                     style={{ padding: 2, marginLeft: 1 }}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -225,7 +227,7 @@ export const PaneView: React.FC<Props> = ({
           <button
             type="button"
             className="icon-btn"
-            title="New Terminal Tab (Ctrl+T)"
+            title={withHint('New Terminal Tab', 'new-surface')}
             onClick={(e) => {
               e.stopPropagation();
               void window.unimux.createSurfaceInPane({ workspaceId, paneId: pane.id, surfaceType: 'terminal' });
@@ -256,7 +258,7 @@ export const PaneView: React.FC<Props> = ({
           <button
             type="button"
             className="icon-btn"
-            title="Split Right (Ctrl+D)"
+            title={withHint('Split Right', 'split-right')}
             onClick={(e) => {
               e.stopPropagation();
               void window.unimux.splitPane({ workspaceId, paneId: pane.id, orientation: 'right' });
@@ -267,7 +269,7 @@ export const PaneView: React.FC<Props> = ({
           <button
             type="button"
             className="icon-btn"
-            title="Split Down (Ctrl+Shift+D)"
+            title={withHint('Split Down', 'split-down')}
             onClick={(e) => {
               e.stopPropagation();
               void window.unimux.splitPane({ workspaceId, paneId: pane.id, orientation: 'down' });
@@ -279,7 +281,7 @@ export const PaneView: React.FC<Props> = ({
             <button
               type="button"
               className={`icon-btn ${isZoomed ? 'active' : ''}`}
-              title={isZoomed ? 'Restore Pane (Ctrl+Shift+Z)' : 'Zoom Pane (Ctrl+Shift+Z)'}
+              title={withHint(isZoomed ? 'Restore Pane' : 'Zoom Pane', 'toggle-zoom')}
               onClick={(e) => {
                 e.stopPropagation();
                 void window.unimux.toggleZoomPane(workspaceId, pane.id);

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
 import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { ShortcutEditor } from './ShortcutEditor';
 
 export const SettingsModal: React.FC = () => {
   const open = useMuxStore((s) => s.settingsOpen);
@@ -248,6 +249,12 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => update({ restoreSessionOnLaunch: v })}
               />
             </div>
+          </section>
+
+          {/* Keyboard shortcuts */}
+          <section>
+            <SectionTitle>Keyboard Shortcuts</SectionTitle>
+            <ShortcutEditor overrides={settings.shortcuts ?? {}} onChange={(next) => update({ shortcuts: next })} />
           </section>
 
           {/* CLI & Socket Info */}

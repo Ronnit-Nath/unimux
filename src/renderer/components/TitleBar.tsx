@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 
 export const TitleBar: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
@@ -24,6 +25,7 @@ export const TitleBar: React.FC = () => {
   const setSettingsOpen = useMuxStore((s) => s.setSettingsOpen);
   const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
   const notificationsOpen = useMuxStore((s) => s.notificationsOpen);
+  const { hint, withHint } = useShortcutHint();
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -60,7 +62,7 @@ export const TitleBar: React.FC = () => {
         <button
           type="button"
           className="icon-btn"
-          title={sidebarCollapsed ? 'Show Sidebar (Ctrl+B)' : 'Hide Sidebar (Ctrl+B)'}
+          title={withHint(sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar', 'toggle-sidebar')}
           onClick={() => void window.unimux.updateSettings({ sidebarCollapsed: !sidebarCollapsed })}
         >
           {sidebarCollapsed ? <PanelLeft size={15} /> : <PanelLeftClose size={15} />}
@@ -141,7 +143,7 @@ export const TitleBar: React.FC = () => {
             <Command size={12} />
             <span>Command Palette...</span>
           </span>
-          <span className="kbd-badge">Ctrl+Shift+P</span>
+          {hint('command-palette') && <span className="kbd-badge">{hint('command-palette')}</span>}
         </button>
       </div>
 
@@ -151,7 +153,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="New Workspace (Ctrl+N)"
+            title={withHint('New Workspace', 'new-workspace')}
             onClick={() => void window.unimux.createWorkspace()}
           >
             <Plus size={15} />
@@ -159,7 +161,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="Split Right (Ctrl+D)"
+            title={withHint('Split Right', 'split-right')}
             onClick={() => void window.unimux.splitPane({ orientation: 'right' })}
           >
             <Columns2 size={14} />
@@ -167,7 +169,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="Split Down (Ctrl+Shift+D)"
+            title={withHint('Split Down', 'split-down')}
             onClick={() => void window.unimux.splitPane({ orientation: 'down' })}
           >
             <Rows2 size={14} />
@@ -175,7 +177,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="Split Browser Pane (Ctrl+Shift+B)"
+            title={withHint('Split Browser Pane', 'new-browser')}
             onClick={() =>
               void window.unimux.splitPane({
                 orientation: 'right',
@@ -190,7 +192,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className={`icon-btn ${notificationsOpen ? 'active' : ''}`}
-            title="Notifications (Ctrl+Shift+I)"
+            title={withHint('Notifications', 'toggle-notifications')}
             onClick={() => setNotificationsOpen(!notificationsOpen)}
             style={{ position: 'relative' }}
           >
@@ -222,7 +224,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="Keyboard Shortcuts (Ctrl+/)"
+            title={withHint('Keyboard Shortcuts', 'open-shortcuts')}
             onClick={() => setShortcutsOpen(true)}
           >
             <HelpCircle size={14} />
@@ -230,7 +232,7 @@ export const TitleBar: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
-            title="Settings (Ctrl+,)"
+            title={withHint('Settings', 'open-settings')}
             onClick={() => setSettingsOpen(true)}
           >
             <Settings size={14} />

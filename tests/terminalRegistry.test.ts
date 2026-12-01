@@ -123,4 +123,23 @@ describe('terminal key handler', () => {
     }
     expect(mismatches).toEqual([]);
   });
+
+  it('follows rebound keys from settings: the old key reaches the terminal, the new one does not', () => {
+    const surface: TerminalSurface = { id: 'surf_rebind', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    registry.getOrCreate(surface, 'ws_1', 'pane_1', {} as AppSettings, { terminal: {} } as ThemePalette);
+    const handler = terminals.at(-1)!.keyHandler!;
+    const ctrlD = keydown({ key: 'd', code: 'KeyD', ctrl: true, shift: false, alt: false });
+    const ctrlAltD = keydown({ key: 'd', code: 'KeyD', ctrl: true, shift: false, alt: true });
+
+    expect(handler(ctrlD)).toBe(false);
+    registry.updateSettingsAndTheme(
+      { shortcuts: { 'split-right': ['Ctrl+Alt+D'] } } as unknown as AppSettings,
+      { terminal: {} } as ThemePalette,
+    );
+    expect(handler(ctrlD)).toBe(true);
+    expect(handler(ctrlAltD)).toBe(false);
+
+    registry.updateSettingsAndTheme({ shortcuts: {} } as unknown as AppSettings, { terminal: {} } as ThemePalette);
+    expect(handler(ctrlD)).toBe(false);
+  });
 });

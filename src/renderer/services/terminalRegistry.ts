@@ -268,6 +268,7 @@ class TerminalRegistry {
 
   updateSettingsAndTheme(settings: AppSettings, theme: ThemePalette): void {
     this.currentSettings = settings;
+    this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {});
     for (const entry of this.entries.values()) {
       entry.terminal.options.fontFamily = settings.fontFamily;
       entry.terminal.options.fontSize = settings.fontSize;

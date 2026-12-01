@@ -142,6 +142,8 @@ export interface AppSettings {
   sidebarCollapsed: boolean;
   confirmCloseRunningPane: boolean;
   restoreSessionOnLaunch: boolean;
+  /** Per-action key overrides (see src/shared/shortcuts.ts). `[]` unbinds an action. */
+  shortcuts: Record<string, string[]>;
 }
 
 export interface MuxStateSnapshot {
