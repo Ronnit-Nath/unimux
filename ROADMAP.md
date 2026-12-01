@@ -2,36 +2,66 @@
 
 Electron + React + TypeScript + xterm.js + node-pty.
 
+**Target platform: Windows only for now.** Don't deliberately break macOS/Linux code paths, but don't spend time testing them.
+
 ## How to work through this file
 
 - Work through the phases in order.
 - For each phase: write a short plan first, then implement, add tests, and run `npm run typecheck`, `npm run build` and `npm test`.
+- **Unit tests are written with each item**, not saved for Phase F. An item isn't done until its tests are in.
 - One commit per item.
 - Tick each item here when it's done (`[x]`).
 - Stop with a summary at the end of each phase before starting the next.
+
+## Definitions
+
+- **Agent**: a terminal surface whose foreground process is a known agent (`claude`, `codex`, `aider`, `gemini`, `opencode`; the list is configurable in Settings), or any surface that reports via `unimux status`.
+- **Pane state**: one of waiting, running, error or idle (see B1). Tracked per terminal surface, not per workspace.
 
 ---
 
 ## Phase A: Clean-up and security (do first)
 
+- [ ] **A0. Foundations and urgent fixes**
+  - [x] `git init`, `.gitignore`, `.gitattributes`, baseline commit.
+  - CLI commands target the **calling pane** by default. When `--workspace`/`--pane`/`--surface` are absent, `send`, `send-key`, `read-screen`, `notify`, `set-status`, `log`, `set-progress` etc. resolve from the caller's `UNIMUX_SURFACE_ID`/`UNIMUX_WORKSPACE_ID`, not the workspace the user is looking at. Notifications from a background pane go to that pane and stay unread.
+  - Stop stealing shell keys: Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, Ctrl+1–9, Ctrl+= / − / 0 must reach the terminal.
+  - Paste uses bracketed paste mode (`terminal.paste()`), so a multi-line paste doesn't run each line at once.
+  - Adopt the shortcut table at the end of this file, including **Ctrl+Shift+1–9 to switch workspace** (not Ctrl+Alt, which is AltGr on many keyboards). One shared shortcut definition is used by both main's `before-input-event` and the xterm key handler.
+  - Rebindable shortcuts in Settings, with clashes shown. If this is large, it gets its own commit straight after A0.
+  - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags), shortcut matching, no clashes in the default map.
+
 - [ ] **A1. Use only unimux names**
   - Keep only the unimux CLI wrappers (`bin/unimux`, `bin/unimux.cmd`, `bin/unimux.js`) and `UNIMUX_*` environment variables.
-  - Delete any other CLI wrapper names and environment variable aliases.
+  - Delete any other CLI wrapper names and environment variable aliases (`bin/cmux*`, `CMUX_*`, `CMUX_SOCKET_PATH`, the `cmux` bin in package.json, "cmux-compatible" wording).
 
 - [ ] **A2. Lock the control pipe**
-  - Random 32-byte token per app launch, passed to panes only as `UNIMUX_TOKEN`. Every control request must include it.
-  - Pipe name `\\.\pipe\unimux-<user-sid-hash>-<random>`, passed as `UNIMUX_SOCKET`. Remove the fixed `\\.\pipe\unimux` name.
-  - Pipe ACL restricted to the current Windows user (Unix socket: mode 0600 in a 0700 directory).
+  - **Versioned protocol.** JSON lines with a protocol version and a hello/handshake, documented in `docs/PROTOCOL.md`. Design it now so C1's host reuses it unchanged.
+  - Pipe name `\\.\pipe\unimux-<user-hash>-<random>`, passed as `UNIMUX_SOCKET`. Remove the fixed `\\.\pipe\unimux` name.
+  - Access control: random name + token + libuv's default pipe DACL (other non-admin users get read-only access, so they can't send requests). Unix socket: mode 0600 in a 0700 directory.
+  - **Per-pane tokens.** Each pane gets its own random token as `UNIMUX_TOKEN`; the server maps token → surface. By default a pane can only report about and read **itself**: `status`, `notify`, `progress`, `log`, its own `read-screen`.
+  - Controlling other panes (`send`, `send-key`, `read-screen` of another pane, splits, closing) or browser panes needs a **permission the user grants per pane**. It's shown clearly in the UI (badge on the pane, toggle in the pane menu) and can be revoked.
+  - The Electron app and any external CLI use a separate app-level credential with full rights, never exposed to panes.
   - Rate- and size-limit messages; reject malformed JSON cleanly.
-  - Tests: no token, wrong token and oversized message are rejected; the correct token works.
+  - Tests: no token, wrong token and oversized message are rejected; **a process without the token can't send commands**; the correct token works; a pane token can't act on another pane without the grant, and can after it.
 
 - [ ] **A3. Electron hardening**
-  - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. Typed preload API only.
-  - `<webview>` in its own partition (`persist:browser`) with no access to app APIs. Block `file://` and internal URLs. Deny permission requests (camera, mic, etc.) by default, with a prompt.
+  - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. Typed preload API only. Validate IPC arguments and the sender frame.
+  - `<webview>` in its own partition (`persist:browser`) with no access to app APIs, locked via `will-attach-webview`. Block `file://` and internal URLs. Deny permission requests (camera, mic, etc.) by default, with a prompt.
   - `setWindowOpenHandler`: external links open in the system browser. `will-navigate`: block navigation of app windows.
-  - Strict Content-Security-Policy for the renderer.
+  - Strict Content-Security-Policy for the renderer. Ignore `VITE_DEV_SERVER_URL` in packaged builds.
   - CLI `browser eval` off by default. Enable per session with a confirm dialog showing the script.
   - Check: go through Electron's security checklist and list each item as pass or fail.
+
+- [ ] **A4. Screen model + shell integration** (before Phase B)
+  - Main spawns PTYs when a surface is created (not the renderer on mount), so CLI-created panes accept input immediately.
+  - Keep an accurate screen per terminal with `@xterm/headless` in main (later moves into the host). `read-screen`, replay on attach, prompt detection (B1), quick reply (E2) and search (E5) all use it.
+  - Shell integration: inject OSC 133/633 prompt and command-finished markers (with exit codes) for pwsh, powershell, Git Bash and cmd where possible. Gives command start/end and real exit codes of agents run from the shell.
+  - Cheaper foreground-process detection than a PowerShell process-tree poll every 4.5 s.
+  - Tests: screen model with cursor movement, `\r`, the alternate screen; OSC 133 parsing; spawn before render.
+
+- [ ] **Later (not scheduled): strict pipe ACL**
+  - A native module (N-API) to create the named pipe with a DACL that allows only the current user's SID. Only if the default DACL + tokens prove insufficient.
 
 ---
 
@@ -40,17 +70,22 @@ Electron + React + TypeScript + xterm.js + node-pty.
 - [ ] **B1. Pane states**
   - Four states per pane: waiting (amber ●), running (spinner), error (red ✕), idle (grey ○).
   - Shown on the pane title, sidebar card and tab, with a "N need you" count in the title bar.
+  - Applies to agents as defined above.
   - Sources, in priority order:
     1. `unimux status waiting|running|done|error "<message>"` and `unimux notify` from inside a pane.
     2. OSC 9 / 99 / 777 notifications and BEL.
-    3. Process tree: child processes running = running; agent exited with a non-zero code = error, zero = idle.
+    3. Foreground process and shell integration: an agent process running = running; an agent exiting with a non-zero code (from OSC 133/633) = error, zero = idle.
     4. Output quiet for about 2 s after a burst = maybe waiting.
-    5. Prompt patterns on the last screen lines: `[y/n]`, `(y/N)`, "Apply this edit?", "❯ Yes", "Do you want to".
+    5. Prompt patterns on the last screen lines (from the A4 screen model): `[y/n]`, `(y/N)`, "Apply this edit?", "❯ Yes", "Do you want to".
   - The detector is read-only and stores only the state label and a one-line message, never screen content.
   - Tests: each source on its own, and priority when sources disagree.
 
 - [ ] **B2. Claude Code and Codex integration**
-  - Settings button "Connect Claude Code": shows a diff, backs up `~/.claude/settings.json`, then adds hooks that run `unimux status waiting "<message>"` on Notification and `unimux status done` on Stop, only when `UNIMUX_SOCKET` is set.
+  - Settings button "Connect Claude Code": shows a diff, backs up `~/.claude/settings.json`, then adds hooks:
+    - Notification → `unimux status waiting "<message>"`
+    - Stop → `unimux status done`
+    - UserPromptSubmit → `unimux status running`, so the state clears after you answer.
+  - Hook commands call the CLI by **absolute path** (`unimux` is only on PATH inside panes), and do nothing when `UNIMUX_SOCKET` isn't set. Must work in whichever shell Claude Code uses for hooks on Windows.
   - Undo removes exactly what was added.
   - Same for Codex's notify setting.
   - Hooks do nothing outside Unimux.
@@ -71,15 +106,17 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ---
 
-## Phase C: Agents survive closing the window
+## Phase C: Agents survive quitting
 
 - [ ] **C1. Background host**
-  - Move PTY ownership out of the Electron main process into a separate Node process, `unimux-host`, started detached on first launch. It owns all PTYs, scrollback, states and the control pipe.
-  - The Electron app is a client: it attaches over the locked pipe, gets the layout and replay history, and streams output.
-  - Closing the window detaches; agents keep running.
-  - Tray icon showing "N running, M waiting", with Open and Quit all. Quit all asks for confirmation if agents are running.
-  - Versioned JSON-lines protocol, documented in `docs/PROTOCOL.md`, so another host could replace this one later.
-  - Tests: close the app mid-output and reattach, and the output is complete. A host crash shows a clear error and offers a restart.
+  - Move PTY ownership out of the Electron main process into a separate Node process, `unimux-host`, started detached on first launch. It owns all PTYs, screen models, states, the session store and the control pipe.
+  - In packaged builds the host runs on the Electron binary with `ELECTRON_RUN_AS_NODE=1` (`@lydell/node-pty` is N-API, so it works there).
+  - The Electron app is a client: it attaches over the locked pipe using the A2 protocol, gets the layout and replay history, and streams output.
+  - **Closing the window keeps Electron alive in the tray** (like Discord). The host exists so agents survive quitting, crashes and updates.
+  - Tray icon showing "N running, M waiting", with Open and Quit.
+  - **Quit asks**: "Keep N agents running in the background" or "Stop all". No prompt if nothing is running.
+  - `docs/PROTOCOL.md` (from A2) is updated for host-specific messages, so another host could replace this one later.
+  - Tests: quit the app mid-output and reattach, and the output is complete. A host crash shows a clear error and offers a restart.
 
 - [ ] **C2. Restore after reboot**
   - On host start with no live sessions, restore layout, folders, titles and scrollback from the session store.
@@ -91,8 +128,8 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 - [ ] **D1. New agent + worktree (`Ctrl+Shift+N`)**
   - Pick a repo, a branch name and an agent (Claude Code, Codex, shell).
-  - Runs `git worktree add` under `<repo>/../<repo>-worktrees/<branch>`, opens a pane there and starts the agent.
-  - The sidebar groups agents by repo.
+  - Runs `git worktree add` under `<repo>/../<repo>-worktrees/<branch>`, **creates a new workspace** with its folder set to the worktree, and starts the agent there.
+  - The sidebar groups workspaces by repo.
   - On close: keep or remove the worktree, with a warning if it's dirty or unpushed.
 
 - [ ] **D2. Fleet view (`Ctrl+Shift+A`)**
@@ -119,15 +156,16 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Validate against a JSON schema and show errors clearly.
 
 - [ ] **E4. Dev server awareness**
-  - When a pane starts listening on a port, show a `:port` chip and offer once per port to open it in a browser split.
+  - Already exists: `:port` chips on the sidebar card that open a browser split.
+  - Offer once per port to open it in a browser split.
   - Optional: reload the browser pane when the server restarts.
 
 - [ ] **E5. Search everywhere (`Ctrl+Shift+G`)**
-  - Search every pane's scrollback across all workspaces. Results grouped by pane; Enter jumps to the line.
+  - Search every pane's scrollback (A4 screen models) across all workspaces. Results grouped by pane; Enter jumps to the line.
 
 - [ ] **E6. Smart links**
+  - Already exists: clickable URLs, with a setting for the embedded or system browser.
   - Detect file paths with line numbers in output (`src/a.ts:42:7`). Ctrl+click opens them in VS Code (`code -g`) or the configured editor.
-  - URLs open in the browser pane or the system browser (setting).
   - Pane context menu: Open folder in Explorer, Open in VS Code, Copy path.
 
 - [ ] **E7. Broadcast input**
@@ -145,13 +183,15 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 - [ ] **E10. Automation hooks**
   - Settings: run a command on events (agent waiting, done or error; port opened), with the event data as environment variables. Example: a webhook that sends a phone notification. Off by default, with a test button.
-  - CLI additions:
+  - CLI additions (subject to A2 pane permissions):
     - `unimux run --workspace <name> -- <command>`
     - `unimux wait --pane <id> --state waiting|done` (blocks until that state)
     - `unimux list --json`
 
 - [ ] **E11. Pane and workspace basics**
-  - Rename panes, pin a pane, colour-tag workspaces, duplicate a pane (same folder and shell), move a pane to another workspace, swap panes by dragging.
+  - [x] Swap panes by dragging (exists).
+  - [x] Colour-tag workspaces (exists).
+  - Rename panes (tabs can already be renamed), pin a pane, duplicate a pane (same folder and shell), move a pane to another workspace.
   - Drag a file onto a pane to paste its quoted path.
   - Export a pane's scrollback to a `.txt` file.
 
@@ -164,9 +204,11 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase F: Quality
 
+Unit tests are written with each item above. This phase covers what's left:
+
 - [ ] Playwright E2E tests for Electron covering every feature above.
-- [ ] Unit tests for every CLI command, the session store (including a corrupt file), the browser bridge, shell profiles, recipes and hooks.
-- [ ] WebGL: browsers cap WebGL contexts at about 16. Fall back to the DOM/canvas renderer beyond the cap; test with 24 panes.
+- [ ] Fill any unit-test gaps: every CLI command, the session store (including a corrupt file), the browser bridge, shell profiles, recipes and hooks.
+- [ ] WebGL: browsers cap WebGL contexts at about 16, and every workspace's terminals are mounted. Fall back to the DOM/canvas renderer beyond the cap (or for hidden workspaces); test with 24 panes.
 - [ ] Clear error states with no crashes: shell fails to start, pipe drops, host missing, corrupt files.
 
 ---
@@ -174,6 +216,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 ## Phase G: Shipping
 
 - [ ] electron-builder: NSIS installer and portable zip for Windows x64, SHA-256 checksums, auto-update via GitHub Releases.
+  - CLI wrappers (`bin/unimux.cmd`, `bin/unimux`) run `bin/unimux.js` with the bundled Electron binary and `ELECTRON_RUN_AS_NODE=1`, since end users may not have Node installed. `bin/` and node-pty are unpacked from the asar archive.
 - [ ] README: what it is, a GIF, install steps, keys, Claude Code connect steps, and security notes (unsigned build, SmartScreen warning).
 - [ ] CHANGELOG and version tags.
 
@@ -181,7 +224,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Keyboard shortcuts
 
-All rebindable in Settings, with clashes shown. The shortcuts modal lists all of them.
+Adopted in A0. All rebindable in Settings, with clashes shown. The shortcuts modal lists all of them. Plain Ctrl+letter keys are left to the terminal.
 
 | Keys | Action |
 | --- | --- |
@@ -190,6 +233,7 @@ All rebindable in Settings, with clashes shown. The shortcuts modal lists all of
 | `Alt+Arrows` | Move focus |
 | `Alt+Shift+Arrows` | Resize pane |
 | `Alt+1`–`9` | Jump to pane |
+| `Ctrl+Shift+1`–`9` | Switch workspace |
 | `Ctrl+Shift+Z` | Zoom |
 | `Ctrl+Shift+W` | Close pane |
 | `Ctrl+Shift+K` | Clear scrollback |
@@ -204,3 +248,4 @@ All rebindable in Settings, with clashes shown. The shortcuts modal lists all of
 | `Ctrl+Shift+F` | Find |
 | `Ctrl+Shift+G` | Search all panes |
 | `Ctrl+Shift+L` | Browser split |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste (exists) |

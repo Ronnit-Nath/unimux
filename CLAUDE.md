@@ -53,6 +53,33 @@ Three layers, with **all authoritative state in the main process**:
 
 ## Notes
 
-- `dist/` and `dist-electron/` are build outputs; edit sources under `src/` and `electron/`.
+- `dist/` and `dist-electron/` are build outputs (gitignored); edit sources under `src/` and `electron/`.
 - Renderer tsconfig has `noUnusedLocals`/`noUnusedParameters`; run `npm run typecheck` since `vite build` doesn't typecheck.
 - `resolveProjectRoot()` in `index.ts` assumes the compiled layout `dist-electron/electron/main/index.js` (three levels up) to find `bin/` and `dist/`.
+
+## Known pitfalls / design facts (current code)
+
+These describe the code as it is now; several are scheduled to change (see `ROADMAP.md`).
+
+- **The renderer starts PTYs**: `terminalRegistry.ensurePtySpawned` calls `pty:spawn` when a `TerminalSurface` mounts. A surface created via the CLI has no PTY until it's rendered (fix planned in A4: main spawns on create). All workspaces are mounted; inactive ones are just `display:none`, so every terminal gets an xterm and a WebGL context.
+- **CLI targeting**: `MuxStateManager.getWorkspace(undefined)` returns the *active UI* workspace, and `ControlServer.dispatch` ignores `callerWorkspaceId/PaneId/SurfaceId` (only `identify` uses them). So CLI commands without `--workspace`/`--surface` act on the focused pane, not the calling pane (fix planned in A0).
+- **Shortcuts are defined twice**: main's `handleShortcutInput` (`before-input-event`, on the window and every webview) intercepts keys, and `terminalRegistry`'s `attachCustomKeyEventHandler` has a matching passthrough list. Keep them in sync until A0 unifies them. Current bindings steal Ctrl+D/W/K/B/N/T/1-9 from the shell.
+- **Paste** writes straight to the PTY (`pasteFromClipboard`), bypassing bracketed paste mode.
+- **State updates broadcast the full `MuxStateSnapshot`** on every change. `setMetadata` fires every 4.5 s (even when unchanged), and process-tree polling starts a new `powershell.exe` each time.
+- **`read-screen`** comes from `PtyManager`'s ANSI-stripped, `\n`-split line buffer (2500 lines). It's inaccurate for TUIs. Raw replay history is capped at 128 KB. Both are replaced by an `@xterm/headless` screen model in A4.
+- **Statuses, progress and logs are per workspace**, not per pane. Notifications are capped at 120 and not saved. Scrollback isn't saved; restored terminals start fresh shells.
+- **Security today**: the pipe is unauthenticated and also binds a fixed alias (`\\.\pipe\unimux`); there's no message size limit; the webview uses the default session with no permission handler, `allowpopups` and any URL scheme; there's no CSP or `will-navigate`; `browser eval` is always on; IPC args aren't validated. A2/A3 fix these.
+- `@lydell/node-pty` ships N-API prebuilds, so it also runs in plain Node / `ELECTRON_RUN_AS_NODE` (relevant to the C1 host).
+- Dead or unused code: `PtyManager.updateSurfaceLocation`, the `confirmCloseRunningPane` setting, `Surface.lastExitCode` (stored but never shown).
+
+## Decisions (agreed with the user)
+
+- **Windows is the only target.** Don't deliberately break macOS/Linux paths, but don't spend time testing them.
+- **Work from `ROADMAP.md`** in order (it's in the repo root): one commit per item, unit tests written with each item, run typecheck + build + test, stop at the end of each phase. Don't start a phase until the user says so.
+- **Agent** = a terminal surface whose foreground process is a known agent (`claude`, `codex`, `aider`, `gemini`, `opencode`; configurable), or any surface that reports via `unimux status`. Pane state is tracked per surface.
+- **Control pipe (A2)**: random pipe name + token + libuv's default DACL (a strict native ACL is a later, unscheduled item). Versioned protocol documented in `docs/PROTOCOL.md`, designed so the C1 host reuses it.
+- **Per-pane tokens**: by default a pane can only report about and read itself (`status`, `notify`, `progress`, `log`, its own `read-screen`). Controlling other panes or browser panes needs a per-pane permission the user grants, shown clearly in the UI. The app's own credential is never exposed to panes.
+- **Shortcuts**: adopt the `ROADMAP.md` table (Ctrl+Shift scheme) in A0; workspaces switch with Ctrl+Shift+1–9 (not Ctrl+Alt, which is AltGr). Plain Ctrl+letter keys belong to the terminal. Shortcuts become rebindable.
+- **C1**: closing the window keeps Electron alive in the tray. The detached `unimux-host` exists so agents survive quitting, crashes and updates. Quit asks "Keep N agents running in the background" or "Stop all".
+- **D1** creates a new workspace per worktree.
+- **Packaging (G)**: CLI wrappers run `unimux.js` with the bundled Electron binary and `ELECTRON_RUN_AS_NODE=1`; B2 hook commands use an absolute path to the CLI.
