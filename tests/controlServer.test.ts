@@ -54,9 +54,14 @@ describe('ControlServer + MuxStateManager + CLI integration', () => {
     await server.start();
 
     const cliPath = path.resolve(__dirname, '..', 'bin', 'unimux.js');
+    // Run the CLI as if from outside Unimux, even when the tests run inside a Unimux pane.
+    const cliEnv = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !/^(UNIMUX|CMUX)_/.test(k)),
+    );
     const runCli = async (...args: string[]) => {
       const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args, '--socket', server!.socketPath, '--json'], {
         timeout: 8000,
+        env: cliEnv,
       });
       return JSON.parse(stdout);
     };

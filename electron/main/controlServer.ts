@@ -14,9 +14,18 @@ import type {
   ControlResponse,
   FocusDirection,
   SplitOrientation,
+  Workspace,
 } from '../../src/shared/types';
 import type { MuxStateManager } from './muxState';
 import type { PtyManager } from './ptyManager';
+
+export interface ResolvedTarget {
+  workspace: Workspace;
+  paneId: string;
+  surfaceId: string;
+  /** How the target was chosen; see ControlServer.resolveTarget. */
+  via: 'surface' | 'pane' | 'workspace' | 'caller' | 'active';
+}
 
 const SPECIAL_KEYS: Record<string, string> = {
   enter: '\r',
@@ -158,15 +167,10 @@ export class ControlServer {
     const num = (key: string): number | undefined =>
       typeof args[key] === 'number' && Number.isFinite(args[key]) ? (args[key] as number) : undefined;
 
-    const resolveTargetSurfaceId = (): string => {
-      const explicit = str('surface');
-      if (explicit) return explicit;
-      const ws = this.mux.getWorkspace(str('workspace'));
-      if (!ws) throw new Error('Workspace not found');
-      const pane = str('pane') ? findPane(ws.root, str('pane')!) : findPane(ws.root, ws.focusedPaneId);
-      if (!pane) throw new Error('Pane not found');
-      return pane.activeSurfaceId;
-    };
+    // Resolved lazily so commands that don't target anything (ping, tree, ...) never fail on it.
+    let cachedTarget: ResolvedTarget | null = null;
+    const target = (): ResolvedTarget => (cachedTarget ??= this.resolveTarget(args));
+    const resolveTargetSurfaceId = (): string => target().surfaceId;
 
     switch (command) {
       case 'ping':
@@ -258,23 +262,20 @@ export class ControlServer {
       case 'rename-workspace': {
         const title = str('title');
         if (!title) throw new Error('Missing title');
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
+        const ws = target().workspace;
         this.mux.renameWorkspace(ws.id, title);
         return { workspaceId: ws.id, title };
       }
 
       case 'close-workspace': {
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
+        const ws = target().workspace;
         const removed = this.mux.closeWorkspace(ws.id);
         this.hooks.onKillSurfaces(removed);
         return { closedWorkspaceId: ws.id, removedSurfaces: removed.length };
       }
 
       case 'list-panes': {
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
+        const ws = target().workspace;
         return collectPanes(ws.root).map((p) => ({
           id: p.id,
           focused: p.id === ws.focusedPaneId,
@@ -284,9 +285,8 @@ export class ControlServer {
       }
 
       case 'list-pane-surfaces': {
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
-        const pane = str('pane') ? findPane(ws.root, str('pane')!) : findPane(ws.root, ws.focusedPaneId);
+        const t = target();
+        const pane = findPane(t.workspace.root, t.paneId);
         if (!pane) throw new Error('Pane not found');
         return pane.surfaceIds.map((id) => ({
           ...this.mux.getSurface(id),
@@ -300,9 +300,10 @@ export class ControlServer {
           throw new Error(`Invalid split direction: ${orientation}`);
         }
         const surfaceType = str('type') === 'browser' || str('url') ? 'browser' : 'terminal';
+        const t = target();
         const res = this.mux.splitWorkspacePane({
-          workspaceId: str('workspace'),
-          paneId: str('pane'),
+          workspaceId: t.workspace.id,
+          paneId: t.paneId,
           orientation,
           surfaceType,
           url: str('url'),
@@ -319,9 +320,10 @@ export class ControlServer {
 
       case 'new-surface': {
         const surfaceType = str('type') === 'browser' || str('url') ? 'browser' : 'terminal';
+        const t = target();
         const res = this.mux.createSurfaceInPane({
-          workspaceId: str('workspace'),
-          paneId: str('pane'),
+          workspaceId: t.workspace.id,
+          paneId: t.paneId,
           surfaceType,
           url: str('url'),
           cwd: str('cwd'),
@@ -339,13 +341,13 @@ export class ControlServer {
       case 'focus-pane': {
         const dir = str('direction') as FocusDirection | undefined;
         if (dir && ['left', 'right', 'up', 'down'].includes(dir)) {
-          const next = this.mux.focusDirection(dir, str('workspace'));
+          const next = this.mux.focusDirection(dir, target().workspace.id);
           if (!next) throw new Error(`No adjacent pane in direction: ${dir}`);
           return { paneId: next };
         }
         const paneId = str('pane');
         if (!paneId) throw new Error('Specify --pane or --direction');
-        const ok = this.mux.focusPane(str('workspace'), paneId);
+        const ok = this.mux.focusPane(target().workspace.id, paneId);
         if (!ok) throw new Error(`Pane not found: ${paneId}`);
         return { paneId };
       }
@@ -366,18 +368,17 @@ export class ControlServer {
       }
 
       case 'close-pane': {
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
-        const paneId = str('pane') ?? ws.focusedPaneId;
-        const removed = this.mux.closePane(ws.id, paneId);
-        if (removed.length === 0) throw new Error(`Pane not found: ${paneId}`);
+        const t = target();
+        const removed = this.mux.closePane(t.workspace.id, t.paneId);
+        if (removed.length === 0) throw new Error(`Pane not found: ${t.paneId}`);
         this.hooks.onKillSurfaces(removed);
-        return { closedPaneId: paneId, removedSurfaces: removed };
+        return { closedPaneId: t.paneId, removedSurfaces: removed };
       }
 
       case 'toggle-zoom': {
-        this.mux.toggleZoomPane(str('workspace'), str('pane'));
-        const ws = this.mux.getWorkspace(str('workspace'));
+        const t = target();
+        this.mux.toggleZoomPane(t.workspace.id, t.paneId);
+        const ws = this.mux.getWorkspace(t.workspace.id);
         return { zoomedPaneId: ws?.zoomedPaneId ?? null };
       }
 
@@ -425,9 +426,11 @@ export class ControlServer {
         const body = str('body') ?? '';
         const subtitle = str('subtitle');
         const level = (str('level') as 'info' | 'success' | 'warn' | 'error') ?? 'info';
+        const t = target();
         const item = this.mux.addNotification({
-          workspaceId: str('workspace'),
-          surfaceId: str('surface'),
+          workspaceId: t.workspace.id,
+          // A bare --workspace (or no target outside Unimux) is a workspace-level notification.
+          surfaceId: t.via === 'workspace' || t.via === 'active' ? undefined : t.surfaceId,
           title,
           subtitle,
           body,
@@ -458,7 +461,7 @@ export class ControlServer {
         const key = str('key');
         const label = str('label') ?? '';
         if (!key) throw new Error('Missing status key');
-        const ok = this.mux.setStatus(str('workspace'), key, label, str('color'), str('icon'));
+        const ok = this.mux.setStatus(target().workspace.id, key, label, str('color'), str('icon'));
         if (!ok) throw new Error('Workspace not found');
         return { key, label };
       }
@@ -466,7 +469,7 @@ export class ControlServer {
       case 'clear-status': {
         const key = str('key');
         if (!key) throw new Error('Missing status key');
-        const ok = this.mux.clearStatus(str('workspace'), key);
+        const ok = this.mux.clearStatus(target().workspace.id, key);
         if (!ok) throw new Error('Workspace not found');
         return { cleared: key };
       }
@@ -474,13 +477,13 @@ export class ControlServer {
       case 'set-progress': {
         const value = num('value');
         if (value === undefined) throw new Error('Missing numeric progress value (0..1)');
-        const ok = this.mux.setProgress(str('workspace'), value, str('label'));
+        const ok = this.mux.setProgress(target().workspace.id, value, str('label'));
         if (!ok) throw new Error('Workspace not found');
         return { value, label: str('label') ?? null };
       }
 
       case 'clear-progress': {
-        const ok = this.mux.clearProgress(str('workspace'));
+        const ok = this.mux.clearProgress(target().workspace.id);
         if (!ok) throw new Error('Workspace not found');
         return { cleared: true };
       }
@@ -488,21 +491,21 @@ export class ControlServer {
       case 'log': {
         const message = str('message') ?? '';
         const level = (str('level') as 'info' | 'warn' | 'error' | 'success') ?? 'info';
-        const ok = this.mux.appendLog(str('workspace'), message, level, str('source'));
+        const ok = this.mux.appendLog(target().workspace.id, message, level, str('source'));
         if (!ok) throw new Error('Workspace not found');
         return { logged: true };
       }
 
       case 'clear-log': {
-        const ok = this.mux.clearLogs(str('workspace'));
+        const ok = this.mux.clearLogs(target().workspace.id);
         if (!ok) throw new Error('Workspace not found');
         return { cleared: true };
       }
 
       case 'open-url': {
         const url = normalizeUrl(str('url') ?? 'https://example.com');
-        const ws = this.mux.getWorkspace(str('workspace'));
-        if (!ws) throw new Error('Workspace not found');
+        const t = target();
+        const ws = t.workspace;
         // Check if an existing browser pane exists in this workspace unless --new-split is set
         if (!args.newSplit) {
           const allIds = collectSurfaceIds(ws.root);
@@ -522,7 +525,7 @@ export class ControlServer {
         }
         const splitRes = this.mux.splitWorkspacePane({
           workspaceId: ws.id,
-          paneId: str('pane'),
+          paneId: t.paneId,
           orientation: (str('direction') as SplitOrientation) ?? 'right',
           surfaceType: 'browser',
           url,
@@ -541,7 +544,7 @@ export class ControlServer {
         if (action === 'open') {
           return this.dispatch('open-url', { ...args, newSplit: true });
         }
-        const targetSurfaceId = str('surface') ?? this.findBrowserSurfaceId(str('workspace'));
+        const targetSurfaceId = str('surface') ?? this.findBrowserSurfaceId(target().workspace.id);
         if (!targetSurfaceId) {
           throw new Error('No browser surface found in workspace. Run "unimux browser open <url>" first.');
         }
@@ -568,6 +571,64 @@ export class ControlServer {
       default:
         throw new Error(`Unknown command: ${command}`);
     }
+  }
+
+  /**
+   * Decide which workspace/pane/surface a command acts on, in priority order:
+   *   1. --surface, 2. --pane, 3. --workspace (its focused pane),
+   *   4. the calling pane (UNIMUX_SURFACE_ID sent by the CLI as callerSurfaceId),
+   *   5. the active workspace's focused pane (CLI run outside Unimux).
+   * A caller id that no longer exists is an error: falling back to the focused pane would
+   * let a stray process type into whatever the user is looking at.
+   */
+  resolveTarget(args: Record<string, unknown>): ResolvedTarget {
+    const str = (key: string): string | undefined =>
+      typeof args[key] === 'string' && args[key] !== '' ? (args[key] as string) : undefined;
+
+    const workspaceRef = str('workspace');
+    const paneId = str('pane');
+    const surfaceId = str('surface');
+
+    const explicitWs = workspaceRef ? this.mux.getWorkspace(workspaceRef) : undefined;
+    if (workspaceRef && !explicitWs) throw new Error(`Workspace not found: ${workspaceRef}`);
+
+    if (surfaceId) {
+      const ws = this.mux.getWorkspaceForSurface(surfaceId);
+      const pane = ws ? findPaneBySurfaceId(ws.root, surfaceId) : null;
+      if (!ws || !pane) throw new Error(`Surface not found: ${surfaceId}`);
+      if (explicitWs && explicitWs.id !== ws.id) {
+        throw new Error(`Surface ${surfaceId} is not in workspace ${workspaceRef}`);
+      }
+      return { workspace: ws, paneId: pane.id, surfaceId, via: 'surface' };
+    }
+
+    if (paneId) {
+      const ws = explicitWs ?? this.mux.getWorkspaces().find((w) => findPane(w.root, paneId));
+      const pane = ws ? findPane(ws.root, paneId) : null;
+      if (!ws || !pane) throw new Error(`Pane not found: ${paneId}`);
+      return { workspace: ws, paneId: pane.id, surfaceId: pane.activeSurfaceId, via: 'pane' };
+    }
+
+    if (explicitWs) return this.focusedTarget(explicitWs, 'workspace');
+
+    const callerSurfaceId = str('callerSurfaceId');
+    if (callerSurfaceId) {
+      const ws = this.mux.getWorkspaceForSurface(callerSurfaceId);
+      const pane = ws ? findPaneBySurfaceId(ws.root, callerSurfaceId) : null;
+      if (!ws || !pane) {
+        throw new Error(
+          `The calling pane (${callerSurfaceId}) no longer exists. Pass --workspace, --pane or --surface.`,
+        );
+      }
+      return { workspace: ws, paneId: pane.id, surfaceId: callerSurfaceId, via: 'caller' };
+    }
+
+    return this.focusedTarget(this.mux.getActiveWorkspace(), 'active');
+  }
+
+  private focusedTarget(ws: Workspace, via: 'workspace' | 'active'): ResolvedTarget {
+    const pane = findPane(ws.root, ws.focusedPaneId) ?? collectPanes(ws.root)[0];
+    return { workspace: ws, paneId: pane.id, surfaceId: pane.activeSurfaceId, via };
   }
 
   private findBrowserSurfaceId(workspaceId?: string): string | undefined {

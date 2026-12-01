@@ -152,6 +152,11 @@ Global Flags:
   --workspace <id|name>              Target workspace
   --pane <id>                        Target pane
   --surface <id>                     Target surface
+
+Targeting:
+  Run inside a Unimux pane, commands act on that pane (and its workspace) by default.
+  Outside Unimux they act on the focused pane of the active workspace.
+  --surface, --pane and --workspace override this, in that order of priority.
 `);
 }
 

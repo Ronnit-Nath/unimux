@@ -24,11 +24,11 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 - [ ] **A0. Foundations and urgent fixes**
   - [x] `git init`, `.gitignore`, `.gitattributes`, baseline commit.
-  - CLI commands target the **calling pane** by default. When `--workspace`/`--pane`/`--surface` are absent, `send`, `send-key`, `read-screen`, `notify`, `set-status`, `log`, `set-progress` etc. resolve from the caller's `UNIMUX_SURFACE_ID`/`UNIMUX_WORKSPACE_ID`, not the workspace the user is looking at. Notifications from a background pane go to that pane and stay unread.
-  - Paste uses bracketed paste mode (`terminal.paste()`), so a multi-line paste doesn't run each line at once.
-  - **Keep the current shortcuts exactly as they are** (see the table at the end of this file).
-  - **One shared shortcut map**, used by both main's `before-input-event` intercept and the xterm key handler's passthrough list, so every key is either an app shortcut or reaches the terminal, never half of each. Today they disagree: xterm swallows Ctrl+Shift+K but main has no action for it, so the key does nothing.
-  - Rebindable shortcuts in Settings, with clashes shown, so any key (including Ctrl+D/W/K/B/N/T) can be changed or freed for the shell. If this is large, it gets its own commit straight after A0.
+  - [x] CLI commands target the **calling pane** by default. When `--workspace`/`--pane`/`--surface` are absent, `send`, `send-key`, `read-screen`, `notify`, `set-status`, `log`, `set-progress` etc. resolve from the caller's `UNIMUX_SURFACE_ID`/`UNIMUX_WORKSPACE_ID`, not the workspace the user is looking at. Notifications from a background pane go to that pane and stay unread.
+  - [ ] Paste uses bracketed paste mode (`terminal.paste()`), so a multi-line paste doesn't run each line at once.
+  - [ ] **Keep the current shortcuts exactly as they are** (see the table at the end of this file).
+  - [ ] **One shared shortcut map**, used by both main's `before-input-event` intercept and the xterm key handler's passthrough list, so every key is either an app shortcut or reaches the terminal, never half of each. Today they disagree: xterm swallows Ctrl+Shift+K but main has no action for it, so the key does nothing.
+  - [ ] Rebindable shortcuts in Settings, with clashes shown, so any key (including Ctrl+D/W/K/B/N/T) can be changed or freed for the shell. If this is large, it gets its own commit straight after A0.
   - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags); every key in the map is intercepted by main *and* skipped by xterm, and no other key is; no clashes in the default map; a rebound key moves in both places.
 
 - [ ] **A1. Use only unimux names**
