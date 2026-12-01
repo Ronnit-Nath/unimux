@@ -1,0 +1,355 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  Columns2,
+  FolderPlus,
+  Globe,
+  HelpCircle,
+  Maximize2,
+  Palette,
+  PanelLeft,
+  Plus,
+  Rows2,
+  Search,
+  Settings,
+  Terminal,
+} from 'lucide-react';
+import { THEMES } from '@shared/themes';
+import { useMuxStore } from '@renderer/store/useMuxStore';
+
+interface PaletteAction {
+  id: string;
+  label: string;
+  category: string;
+  shortcut?: string;
+  icon: React.ReactNode;
+  run: () => void;
+}
+
+export const CommandPalette: React.FC = () => {
+  const open = useMuxStore((s) => s.commandPaletteOpen);
+  const snapshot = useMuxStore((s) => s.snapshot);
+  const closeAllOverlays = useMuxStore((s) => s.closeAllOverlays);
+  const setSettingsOpen = useMuxStore((s) => s.setSettingsOpen);
+  const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
+  const setNotificationsOpen = useMuxStore((s) => s.setNotificationsOpen);
+
+  const [query, setQuery] = useState('');
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setSelectedIdx(0);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [open]);
+
+  const actions = useMemo<PaletteAction[]>(() => {
+    if (!snapshot) return [];
+    const activeWs =
+      snapshot.workspaces.find((w) => w.id === snapshot.activeWorkspaceId) ?? snapshot.workspaces[0];
+
+    const base: PaletteAction[] = [
+      {
+        id: 'new-workspace',
+        label: 'New Workspace',
+        category: 'Workspace',
+        shortcut: 'Ctrl+N',
+        icon: <FolderPlus size={14} />,
+        run: () => void window.unimux.createWorkspace(),
+      },
+      {
+        id: 'split-right',
+        label: 'Split Pane Right',
+        category: 'Pane',
+        shortcut: 'Ctrl+D',
+        icon: <Columns2 size={14} />,
+        run: () => void window.unimux.splitPane({ orientation: 'right' }),
+      },
+      {
+        id: 'split-down',
+        label: 'Split Pane Down',
+        category: 'Pane',
+        shortcut: 'Ctrl+Shift+D',
+        icon: <Rows2 size={14} />,
+        run: () => void window.unimux.splitPane({ orientation: 'down' }),
+      },
+      {
+        id: 'new-terminal-tab',
+        label: 'New Terminal Tab in Current Pane',
+        category: 'Surface',
+        shortcut: 'Ctrl+T',
+        icon: <Plus size={14} />,
+        run: () => void window.unimux.createSurfaceInPane({ surfaceType: 'terminal' }),
+      },
+      {
+        id: 'split-browser',
+        label: 'Open Embedded Browser Split',
+        category: 'Browser',
+        shortcut: 'Ctrl+Shift+B',
+        icon: <Globe size={14} />,
+        run: () =>
+          void window.unimux.splitPane({
+            orientation: 'right',
+            surfaceType: 'browser',
+            url: 'http://localhost:5173',
+          }),
+      },
+      {
+        id: 'toggle-zoom',
+        label: 'Toggle Pane Zoom / Maximize',
+        category: 'Pane',
+        shortcut: 'Ctrl+Shift+Z',
+        icon: <Maximize2 size={14} />,
+        run: () => void window.unimux.toggleZoomPane(),
+      },
+      {
+        id: 'equalize-splits',
+        label: 'Equalize Split Sizes',
+        category: 'Pane',
+        icon: <Columns2 size={14} />,
+        run: () => void window.unimux.equalizeSplits(),
+      },
+      {
+        id: 'toggle-sidebar',
+        label: snapshot.settings.sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar',
+        category: 'View',
+        shortcut: 'Ctrl+B',
+        icon: <PanelLeft size={14} />,
+        run: () =>
+          void window.unimux.updateSettings({
+            sidebarCollapsed: !snapshot.settings.sidebarCollapsed,
+          }),
+      },
+      {
+        id: 'jump-unread',
+        label: 'Jump to Latest Unread Notification',
+        category: 'Notifications',
+        shortcut: 'Ctrl+Shift+U',
+        icon: <Bell size={14} />,
+        run: () => void window.unimux.jumpToLatestUnread(),
+      },
+      {
+        id: 'open-notifications',
+        label: 'Open Notification Center',
+        category: 'Notifications',
+        shortcut: 'Ctrl+Shift+I',
+        icon: <Bell size={14} />,
+        run: () => setNotificationsOpen(true),
+      },
+      {
+        id: 'open-settings',
+        label: 'Open Settings',
+        category: 'App',
+        shortcut: 'Ctrl+,',
+        icon: <Settings size={14} />,
+        run: () => setSettingsOpen(true),
+      },
+      {
+        id: 'open-shortcuts',
+        label: 'Show Keyboard Shortcuts',
+        category: 'App',
+        shortcut: 'Ctrl+/',
+        icon: <HelpCircle size={14} />,
+        run: () => setShortcutsOpen(true),
+      },
+      {
+        id: 'close-workspace',
+        label: `Close Workspace "${activeWs?.customTitle ?? activeWs?.title ?? ''}"`,
+        category: 'Workspace',
+        icon: <FolderPlus size={14} />,
+        run: () => {
+          if (activeWs) void window.unimux.closeWorkspace(activeWs.id);
+        },
+      },
+    ];
+
+    for (const prof of snapshot.shellProfiles) {
+      base.push({
+        id: `shell-${prof.id}`,
+        label: `New Workspace with ${prof.name}`,
+        category: 'Shell',
+        icon: <Terminal size={14} />,
+        run: () => void window.unimux.createWorkspace({ title: prof.name, shellProfileId: prof.id }),
+      });
+    }
+
+    snapshot.workspaces.forEach((ws, idx) => {
+      base.push({
+        id: `switch-ws-${ws.id}`,
+        label: `Switch to Workspace ${idx + 1}: ${ws.customTitle ?? ws.title}`,
+        category: 'Switch',
+        shortcut: idx < 9 ? `Ctrl+${idx + 1}` : undefined,
+        icon: (
+          <span
+            style={{
+              width: 9,
+              height: 9,
+              borderRadius: 3,
+              background: ws.color,
+              display: 'inline-block',
+            }}
+          />
+        ),
+        run: () => void window.unimux.selectWorkspace(ws.id),
+      });
+    });
+
+    for (const theme of THEMES) {
+      base.push({
+        id: `theme-${theme.id}`,
+        label: `Theme: ${theme.name}`,
+        category: 'Theme',
+        icon: <Palette size={14} />,
+        run: () => void window.unimux.updateSettings({ themeId: theme.id }),
+      });
+    }
+
+    return base;
+  }, [snapshot, setNotificationsOpen, setSettingsOpen, setShortcutsOpen]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return actions;
+    return actions.filter(
+      (a) =>
+        a.label.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q),
+    );
+  }, [actions, query]);
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [query]);
+
+  if (!open) return null;
+
+  const execute = (action: PaletteAction | undefined) => {
+    if (!action) return;
+    closeAllOverlays();
+    action.run();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeAllOverlays();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIdx((i) => (filtered.length > 0 ? (i + 1) % filtered.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIdx((i) => (filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      execute(filtered[selectedIdx]);
+    }
+  };
+
+  return (
+    <div
+      onClick={closeAllOverlays}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 120,
+        background: 'rgba(0, 0, 0, 0.55)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'flex-start',
+        paddingTop: 76,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
+        style={{
+          width: 'min(580px, 92vw)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 12,
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '12px 14px',
+            borderBottom: '1px solid var(--border)',
+          }}
+        >
+          <Search size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Type a command, workspace, shell, or theme..."
+            style={{
+              flex: 1,
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--text-primary)',
+              fontSize: 13.5,
+            }}
+          />
+          <span className="kbd-badge">Esc</span>
+        </div>
+
+        <div style={{ maxHeight: 380, overflowY: 'auto', padding: 6 }}>
+          {filtered.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+              No matching commands
+            </div>
+          ) : (
+            filtered.map((item, idx) => {
+              const selected = idx === selectedIdx;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={() => setSelectedIdx(idx)}
+                  onClick={() => execute(item)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 7,
+                    border: 'none',
+                    background: selected ? 'var(--accent-soft)' : 'transparent',
+                    color: 'var(--text-primary)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <span style={{ color: selected ? 'var(--accent)' : 'var(--text-secondary)', display: 'flex' }}>
+                      {item.icon}
+                    </span>
+                    <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {item.label}
+                    </span>
+                  </span>
+
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.category}</span>
+                    {item.shortcut && <span className="kbd-badge">{item.shortcut}</span>}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

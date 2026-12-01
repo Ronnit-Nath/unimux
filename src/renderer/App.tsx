@@ -1,0 +1,190 @@
+import React, { useEffect } from 'react';
+import { findPane } from '@shared/splitTree';
+import { CommandPalette } from './components/CommandPalette';
+import { NotificationDrawer } from './components/NotificationDrawer';
+import { SettingsModal } from './components/SettingsModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { Sidebar } from './components/Sidebar';
+import { TitleBar } from './components/TitleBar';
+import { WorkspaceView } from './components/WorkspaceView';
+import { terminalRegistry } from './services/terminalRegistry';
+import { useMuxStore } from './store/useMuxStore';
+
+export const App: React.FC = () => {
+  const snapshot = useMuxStore((s) => s.snapshot);
+  const theme = useMuxStore((s) => s.theme);
+  const setSnapshot = useMuxStore((s) => s.setSnapshot);
+
+  // Apply CSS custom properties whenever theme changes
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--bg-base', theme.ui.bgBase);
+    root.style.setProperty('--bg-sidebar', theme.ui.bgSidebar);
+    root.style.setProperty('--bg-surface', theme.ui.bgSurface);
+    root.style.setProperty('--bg-elevated', theme.ui.bgElevated);
+    root.style.setProperty('--bg-hover', theme.ui.bgHover);
+    root.style.setProperty('--bg-active', theme.ui.bgActive);
+    root.style.setProperty('--border', theme.ui.border);
+    root.style.setProperty('--border-strong', theme.ui.borderStrong);
+    root.style.setProperty('--text-primary', theme.ui.textPrimary);
+    root.style.setProperty('--text-secondary', theme.ui.textSecondary);
+    root.style.setProperty('--text-muted', theme.ui.textMuted);
+    root.style.setProperty('--accent', theme.ui.accent);
+    root.style.setProperty('--accent-soft', theme.ui.accentSoft);
+    root.style.setProperty('--success', theme.ui.success);
+    root.style.setProperty('--warning', theme.ui.warning);
+    root.style.setProperty('--danger', theme.ui.danger);
+    root.style.setProperty('--unread-ring', theme.ui.unreadRing);
+  }, [theme]);
+
+  // Sync live terminals with settings, theme, and deleted surfaces
+  useEffect(() => {
+    if (!snapshot) return;
+    terminalRegistry.updateSettingsAndTheme(snapshot.settings, theme);
+    terminalRegistry.syncActiveSurfaces(new Set(Object.keys(snapshot.surfaces)));
+    terminalRegistry.setLinkHandler((url) => {
+      if (snapshot.settings.openLinksInEmbeddedBrowser) {
+        void window.unimux.splitPane({
+          orientation: 'right',
+          surfaceType: 'browser',
+          url,
+        });
+      } else {
+        window.unimux.openExternalUrl(url);
+      }
+    });
+  }, [snapshot, theme]);
+
+  // Initial state & live main->renderer updates
+  useEffect(() => {
+    void window.unimux.getInitialState().then(setSnapshot);
+    const unsubState = window.unimux.onStateChange(setSnapshot);
+
+    const unsubShortcut = window.unimux.onShortcutAction((action) => {
+      const state = useMuxStore.getState();
+      const snap = state.snapshot;
+      if (!snap) return;
+
+      const activeWs =
+        snap.workspaces.find((w) => w.id === snap.activeWorkspaceId) ?? snap.workspaces[0];
+      const activePane = activeWs ? findPane(activeWs.root, activeWs.focusedPaneId) : null;
+
+      if (action === 'toggle-sidebar') {
+        void window.unimux.updateSettings({ sidebarCollapsed: !snap.settings.sidebarCollapsed });
+      } else if (action === 'command-palette') {
+        state.setCommandPaletteOpen(!state.commandPaletteOpen);
+      } else if (action === 'toggle-notifications') {
+        state.setNotificationsOpen(!state.notificationsOpen);
+      } else if (action === 'open-settings') {
+        state.setSettingsOpen(!state.settingsOpen);
+      } else if (action === 'open-shortcuts') {
+        state.setShortcutsOpen(!state.shortcutsOpen);
+      } else if (action === 'jump-unread') {
+        void window.unimux.jumpToLatestUnread();
+      } else if (action === 'toggle-zoom') {
+        void window.unimux.toggleZoomPane();
+      } else if (action === 'find-in-terminal') {
+        if (activePane && snap.surfaces[activePane.activeSurfaceId]?.type === 'terminal') {
+          state.setFindTerminalSurfaceId(
+            state.findTerminalSurfaceId === activePane.activeSurfaceId
+              ? null
+              : activePane.activeSurfaceId,
+          );
+        }
+      } else if (action === 'split-right') {
+        void window.unimux.splitPane({ orientation: 'right' });
+      } else if (action === 'split-down') {
+        void window.unimux.splitPane({ orientation: 'down' });
+      } else if (action === 'new-workspace') {
+        void window.unimux.createWorkspace();
+      } else if (action === 'new-surface') {
+        void window.unimux.createSurfaceInPane({ surfaceType: 'terminal' });
+      } else if (action === 'new-browser') {
+        void window.unimux.splitPane({
+          orientation: 'right',
+          surfaceType: 'browser',
+          url: 'http://localhost:5173',
+        });
+      } else if (action === 'close-surface') {
+        if (activePane) {
+          void window.unimux.closeSurface(activePane.activeSurfaceId);
+        }
+      } else if (action === 'next-surface') {
+        void window.unimux.cycleSurface(1);
+      } else if (action === 'prev-surface') {
+        void window.unimux.cycleSurface(-1);
+      } else if (action === 'next-workspace') {
+        void window.unimux.cycleWorkspace(1);
+      } else if (action === 'prev-workspace') {
+        void window.unimux.cycleWorkspace(-1);
+      } else if (action === 'focus-left') {
+        void window.unimux.focusDirection('left');
+      } else if (action === 'focus-right') {
+        void window.unimux.focusDirection('right');
+      } else if (action === 'focus-up') {
+        void window.unimux.focusDirection('up');
+      } else if (action === 'focus-down') {
+        void window.unimux.focusDirection('down');
+      } else if (action === 'zoom-in') {
+        void window.unimux.updateSettings({
+          fontSize: Math.min(24, snap.settings.fontSize + 1),
+        });
+      } else if (action === 'zoom-out') {
+        void window.unimux.updateSettings({
+          fontSize: Math.max(9, snap.settings.fontSize - 1),
+        });
+      } else if (action === 'zoom-reset') {
+        void window.unimux.updateSettings({ fontSize: 13.5 });
+      } else if (action.startsWith('workspace-')) {
+        const idx = Number(action.slice('workspace-'.length)) - 1;
+        void window.unimux.selectWorkspaceByIndex(idx);
+      }
+    });
+
+    return () => {
+      unsubState();
+      unsubShortcut();
+    };
+  }, [setSnapshot]);
+
+  if (!snapshot) {
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg-base)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        Starting Unimux...
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
+      <TitleBar />
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+        <Sidebar />
+        <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
+          {snapshot.workspaces.map((ws) => (
+            <WorkspaceView
+              key={ws.id}
+              workspace={ws}
+              isActiveWorkspace={ws.id === snapshot.activeWorkspaceId}
+            />
+          ))}
+        </main>
+      </div>
+
+      <CommandPalette />
+      <NotificationDrawer />
+      <SettingsModal />
+      <ShortcutsModal />
+    </div>
+  );
+};

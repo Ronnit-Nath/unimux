@@ -1,0 +1,315 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import type { TerminalSurface as TerminalSurfaceModel } from '@shared/types';
+import { terminalRegistry } from '@renderer/services/terminalRegistry';
+import { useMuxStore } from '@renderer/store/useMuxStore';
+
+interface Props {
+  surface: TerminalSurfaceModel;
+  workspaceId: string;
+  paneId: string;
+  isFocused: boolean;
+}
+
+interface ContextMenuState {
+  x: number;
+  y: number;
+}
+
+export const TerminalSurfaceView: React.FC<Props> = ({
+  surface,
+  workspaceId,
+  paneId,
+  isFocused,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const snapshot = useMuxStore((s) => s.snapshot);
+  const theme = useMuxStore((s) => s.theme);
+  const findSurfaceId = useMuxStore((s) => s.findTerminalSurfaceId);
+  const setFindSurfaceId = useMuxStore((s) => s.setFindTerminalSurfaceId);
+
+  const [findQuery, setFindQuery] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isFindOpen = findSurfaceId === surface.id;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !snapshot) return;
+
+    terminalRegistry.attach(
+      surface,
+      workspaceId,
+      paneId,
+      el,
+      snapshot.settings,
+      theme,
+      isFocused && !isFindOpen,
+    );
+
+    const observer = new ResizeObserver(() => {
+      terminalRegistry.fit(surface.id);
+    });
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [surface.id, workspaceId, paneId]);
+
+  useEffect(() => {
+    if (isFocused && !isFindOpen) {
+      terminalRegistry.focus(surface.id);
+    }
+  }, [isFocused, isFindOpen, surface.id]);
+
+  useEffect(() => {
+    if (isFindOpen) {
+      requestAnimationFrame(() => findInputRef.current?.focus());
+    } else {
+      terminalRegistry.clearSearch(surface.id);
+    }
+  }, [isFindOpen, surface.id]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('contextmenu', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('contextmenu', close);
+    };
+  }, [contextMenu]);
+
+  const handleFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setFindSurfaceId(null);
+      terminalRegistry.focus(surface.id);
+    } else if (e.key === 'Enter') {
+      terminalRegistry.find(surface.id, findQuery, e.shiftKey ? 'prev' : 'next', caseSensitive);
+    }
+  };
+
+  return (
+    <div
+      style={{ position: 'relative', width: '100%', height: '100%', background: theme.terminal.background }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setContextMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      <div
+        ref={containerRef}
+        style={{ width: '100%', height: '100%' }}
+        onMouseDown={() => {
+          if (!isFocused) {
+            void window.unimux.focusPane(workspaceId, paneId);
+          }
+        }}
+      />
+
+      {isFindOpen && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 8,
+            right: 14,
+            zIndex: 20,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: '5px 8px',
+            borderRadius: 8,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-strong)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+          }}
+        >
+          <Search size={13} style={{ color: 'var(--text-muted)' }} />
+          <input
+            ref={findInputRef}
+            value={findQuery}
+            onChange={(e) => {
+              setFindQuery(e.target.value);
+              if (e.target.value) {
+                terminalRegistry.find(surface.id, e.target.value, 'next', caseSensitive);
+              } else {
+                terminalRegistry.clearSearch(surface.id);
+              }
+            }}
+            onKeyDown={handleFindKey}
+            placeholder="Find in terminal..."
+            style={{
+              width: 180,
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--text-primary)',
+              fontSize: 12,
+              fontFamily: 'var(--font-mono)',
+            }}
+          />
+          <button
+            type="button"
+            className={`icon-btn ${caseSensitive ? 'active' : ''}`}
+            title="Match Case"
+            onClick={() => setCaseSensitive((v) => !v)}
+            style={{ fontSize: 11, fontWeight: 600, padding: '2px 5px' }}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Previous Match (Shift+Enter)"
+            onClick={() => terminalRegistry.find(surface.id, findQuery, 'prev', caseSensitive)}
+          >
+            <ChevronUp size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Next Match (Enter)"
+            onClick={() => terminalRegistry.find(surface.id, findQuery, 'next', caseSensitive)}
+          >
+            <ChevronDown size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Close (Esc)"
+            onClick={() => {
+              setFindSurfaceId(null);
+              terminalRegistry.focus(surface.id);
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {contextMenu && (
+        <div
+          style={{
+            position: 'fixed',
+            top: Math.min(contextMenu.y, window.innerHeight - 260),
+            left: Math.min(contextMenu.x, window.innerWidth - 200),
+            zIndex: 100,
+            minWidth: 190,
+            padding: 4,
+            borderRadius: 8,
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--border-strong)',
+            boxShadow: '0 12px 30px rgba(0,0,0,0.5)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 2,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ContextMenuItem
+            label="Copy"
+            shortcut="Ctrl+Shift+C"
+            onClick={() => {
+              terminalRegistry.copySelection(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Paste"
+            shortcut="Ctrl+Shift+V"
+            onClick={() => {
+              void terminalRegistry.pasteFromClipboard(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Find in Terminal"
+            shortcut="Ctrl+Shift+F"
+            onClick={() => {
+              setFindSurfaceId(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Clear Buffer"
+            onClick={() => {
+              terminalRegistry.clearTerminal(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <div style={{ height: 1, background: 'var(--border)', margin: '3px 4px' }} />
+          <ContextMenuItem
+            label="Split Right"
+            shortcut="Ctrl+D"
+            onClick={() => {
+              void window.unimux.splitPane({ workspaceId, paneId, orientation: 'right' });
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Split Down"
+            shortcut="Ctrl+Shift+D"
+            onClick={() => {
+              void window.unimux.splitPane({ workspaceId, paneId, orientation: 'down' });
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Split Browser Pane"
+            shortcut="Ctrl+Shift+B"
+            onClick={() => {
+              void window.unimux.splitPane({
+                workspaceId,
+                paneId,
+                orientation: 'right',
+                surfaceType: 'browser',
+                url: 'http://localhost:5173',
+              });
+              setContextMenu(null);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ContextMenuItem: React.FC<{ label: string; shortcut?: string; onClick: () => void }> = ({
+  label,
+  shortcut,
+  onClick,
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 16,
+      width: '100%',
+      border: 'none',
+      background: 'transparent',
+      color: 'var(--text-primary)',
+      fontSize: 12,
+      padding: '6px 10px',
+      borderRadius: 5,
+      cursor: 'pointer',
+      textAlign: 'left',
+    }}
+    onMouseEnter={(e) => {
+      e.currentTarget.style.background = 'var(--bg-hover)';
+    }}
+    onMouseLeave={(e) => {
+      e.currentTarget.style.background = 'transparent';
+    }}
+  >
+    <span>{label}</span>
+    {shortcut && <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{shortcut}</span>}
+  </button>
+);

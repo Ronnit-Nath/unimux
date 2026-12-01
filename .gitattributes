@@ -1,0 +1,7 @@
+# Store text as LF; check out LF everywhere except Windows batch files.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.node binary
+*.png binary
+*.ico binary

@@ -1,0 +1,145 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { app } from 'electron';
+import { DEFAULT_SETTINGS } from '../../src/shared/themes';
+import type { AppSettings, LayoutNode, Surface, Workspace } from '../../src/shared/types';
+
+export interface PersistedSession {
+  version: number;
+  activeWorkspaceId: string;
+  workspaces: Workspace[];
+  surfaces: Record<string, Surface>;
+}
+
+function writeAtomicJson(filePath: string, data: unknown): void {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${filePath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+export class SessionStore {
+  private readonly userDataDir: string;
+  private readonly settingsPath: string;
+  private readonly sessionPath: string;
+
+  constructor(baseDir?: string) {
+    this.userDataDir = baseDir ?? app.getPath('userData');
+    this.settingsPath = path.join(this.userDataDir, 'settings.json');
+    this.sessionPath = path.join(this.userDataDir, 'session.json');
+  }
+
+  loadSettings(): AppSettings {
+    try {
+      if (!fs.existsSync(this.settingsPath)) {
+        return { ...DEFAULT_SETTINGS };
+      }
+      const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<AppSettings>;
+      return {
+        ...DEFAULT_SETTINGS,
+        ...raw,
+        fontSize: clampNumber(raw.fontSize, 9, 28, DEFAULT_SETTINGS.fontSize),
+        lineHeight: clampNumber(raw.lineHeight, 1.0, 2.2, DEFAULT_SETTINGS.lineHeight),
+        scrollback: clampNumber(raw.scrollback, 500, 100000, DEFAULT_SETTINGS.scrollback),
+        sidebarWidth: clampNumber(raw.sidebarWidth, 180, 520, DEFAULT_SETTINGS.sidebarWidth),
+      };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  saveSettings(settings: AppSettings): void {
+    try {
+      writeAtomicJson(this.settingsPath, settings);
+    } catch {
+      // Ignore transient write errors
+    }
+  }
+
+  loadSession(): PersistedSession | null {
+    try {
+      if (!fs.existsSync(this.sessionPath)) {
+        return null;
+      }
+      const raw = JSON.parse(fs.readFileSync(this.sessionPath, 'utf8')) as Partial<PersistedSession>;
+      if (!raw || !Array.isArray(raw.workspaces) || raw.workspaces.length === 0 || !raw.surfaces) {
+        return null;
+      }
+
+      const validSurfaces: Record<string, Surface> = {};
+      for (const [id, surface] of Object.entries(raw.surfaces)) {
+        if (surface && typeof surface === 'object' && (surface.type === 'terminal' || surface.type === 'browser')) {
+          validSurfaces[id] = {
+            ...surface,
+            hasUnread: false,
+          };
+        }
+      }
+
+      const validWorkspaces: Workspace[] = [];
+      for (const ws of raw.workspaces) {
+        if (!ws || typeof ws.id !== 'string' || !ws.root || !isValidLayoutNode(ws.root, validSurfaces)) {
+          continue;
+        }
+        validWorkspaces.push({
+          ...ws,
+          unreadCount: 0,
+          statuses: ws.statuses ?? {},
+          progress: null,
+          logs: Array.isArray(ws.logs) ? ws.logs.slice(-50) : [],
+        });
+      }
+
+      if (validWorkspaces.length === 0) return null;
+
+      const activeWorkspaceId = validWorkspaces.some((w) => w.id === raw.activeWorkspaceId)
+        ? (raw.activeWorkspaceId as string)
+        : validWorkspaces[0].id;
+
+      return {
+        version: 1,
+        activeWorkspaceId,
+        workspaces: validWorkspaces,
+        surfaces: validSurfaces,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveSession(session: PersistedSession): void {
+    try {
+      writeAtomicJson(this.sessionPath, session);
+    } catch {
+      // Ignore transient write errors
+    }
+  }
+}
+
+function isValidLayoutNode(node: LayoutNode, surfaces: Record<string, Surface>): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (node.kind === 'pane') {
+    return (
+      typeof node.id === 'string' &&
+      Array.isArray(node.surfaceIds) &&
+      node.surfaceIds.length > 0 &&
+      node.surfaceIds.every((id) => Boolean(surfaces[id]))
+    );
+  }
+  if (node.kind === 'split') {
+    return (
+      typeof node.id === 'string' &&
+      (node.direction === 'horizontal' || node.direction === 'vertical') &&
+      typeof node.ratio === 'number' &&
+      isValidLayoutNode(node.first, surfaces) &&
+      isValidLayoutNode(node.second, surfaces)
+    );
+  }
+  return false;
+}
+
+function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.min(max, Math.max(min, val));
+}

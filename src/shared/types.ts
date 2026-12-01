@@ -1,0 +1,241 @@
+export type SplitDirection = 'horizontal' | 'vertical';
+export type SplitOrientation = 'left' | 'right' | 'up' | 'down';
+export type FocusDirection = 'left' | 'right' | 'up' | 'down';
+
+export type SurfaceType = 'terminal' | 'browser';
+
+export interface TerminalSurface {
+  id: string;
+  type: 'terminal';
+  title: string;
+  customTitle?: string;
+  cwd: string;
+  shellProfileId?: string;
+  hasUnread?: boolean;
+  isBusy?: boolean;
+  lastExitCode?: number;
+  createdAt: number;
+}
+
+export interface BrowserSurface {
+  id: string;
+  type: 'browser';
+  title: string;
+  customTitle?: string;
+  url: string;
+  isLoading?: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  hasUnread?: boolean;
+  createdAt: number;
+}
+
+export type Surface = TerminalSurface | BrowserSurface;
+
+export interface PaneNode {
+  kind: 'pane';
+  id: string;
+  surfaceIds: string[];
+  activeSurfaceId: string;
+}
+
+export interface SplitNode {
+  kind: 'split';
+  id: string;
+  direction: SplitDirection; // 'horizontal' = left/right columns, 'vertical' = top/bottom rows
+  ratio: number; // 0.1 to 0.9
+  first: LayoutNode;
+  second: LayoutNode;
+}
+
+export type LayoutNode = PaneNode | SplitNode;
+
+export interface StatusPill {
+  key: string;
+  label: string;
+  color?: string;
+  icon?: string;
+  updatedAt: number;
+}
+
+export interface ProgressState {
+  value: number; // 0..1
+  label?: string;
+  updatedAt: number;
+}
+
+export interface LogEntry {
+  id: string;
+  level: 'info' | 'warn' | 'error' | 'success';
+  source?: string;
+  message: string;
+  timestamp: number;
+}
+
+export interface GitStatusInfo {
+  branch: string;
+  dirty: boolean;
+  ahead: number;
+  behind: number;
+  repoRoot?: string;
+}
+
+export interface WorkspaceMetadata {
+  git?: GitStatusInfo;
+  ports: number[];
+  activeProcess?: string;
+}
+
+export interface Workspace {
+  id: string;
+  title: string;
+  customTitle?: string;
+  color: string;
+  root: LayoutNode;
+  focusedPaneId: string;
+  zoomedPaneId: string | null;
+  cwd: string;
+  pinned?: boolean;
+  statuses: Record<string, StatusPill>;
+  progress: ProgressState | null;
+  logs: LogEntry[];
+  unreadCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  workspaceId: string;
+  surfaceId?: string;
+  title: string;
+  subtitle?: string;
+  body: string;
+  level: 'info' | 'success' | 'warn' | 'error';
+  read: boolean;
+  createdAt: number;
+}
+
+export interface ShellProfile {
+  id: string;
+  name: string;
+  executable: string;
+  args: string[];
+  icon?: string;
+}
+
+export interface AppSettings {
+  themeId: string;
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  cursorStyle: 'block' | 'underline' | 'bar';
+  cursorBlink: boolean;
+  scrollback: number;
+  defaultShellId: string;
+  copyOnSelect: boolean;
+  smartCopyPaste: boolean;
+  openLinksInEmbeddedBrowser: boolean;
+  desktopNotifications: boolean;
+  bellTriggersNotification: boolean;
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+  confirmCloseRunningPane: boolean;
+  restoreSessionOnLaunch: boolean;
+}
+
+export interface MuxStateSnapshot {
+  workspaces: Workspace[];
+  surfaces: Record<string, Surface>;
+  activeWorkspaceId: string;
+  notifications: NotificationItem[];
+  metadata: Record<string, WorkspaceMetadata>;
+  settings: AppSettings;
+  shellProfiles: ShellProfile[];
+  socketPath: string;
+}
+
+export interface ThemePalette {
+  id: string;
+  name: string;
+  isDark: boolean;
+  ui: {
+    bgBase: string;
+    bgSidebar: string;
+    bgSurface: string;
+    bgElevated: string;
+    bgHover: string;
+    bgActive: string;
+    border: string;
+    borderStrong: string;
+    textPrimary: string;
+    textSecondary: string;
+    textMuted: string;
+    accent: string;
+    accentSoft: string;
+    success: string;
+    warning: string;
+    danger: string;
+    unreadRing: string;
+  };
+  terminal: {
+    background: string;
+    foreground: string;
+    cursor: string;
+    cursorAccent: string;
+    selectionBackground: string;
+    black: string;
+    red: string;
+    green: string;
+    yellow: string;
+    blue: string;
+    magenta: string;
+    cyan: string;
+    white: string;
+    brightBlack: string;
+    brightRed: string;
+    brightGreen: string;
+    brightYellow: string;
+    brightBlue: string;
+    brightMagenta: string;
+    brightCyan: string;
+    brightWhite: string;
+  };
+}
+
+export interface PtySpawnOptions {
+  surfaceId: string;
+  workspaceId: string;
+  paneId: string;
+  cwd?: string;
+  shellProfileId?: string;
+  cols: number;
+  rows: number;
+}
+
+export interface ControlRequest {
+  id: string;
+  command: string;
+  args: Record<string, unknown>;
+}
+
+export interface ControlResponse {
+  id: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+}
+
+export interface BrowserBridgeRequest {
+  requestId: string;
+  surfaceId: string;
+  action: 'navigate' | 'back' | 'forward' | 'reload' | 'eval' | 'snapshot' | 'url';
+  payload?: Record<string, unknown>;
+}
+
+export interface BrowserBridgeResponse {
+  requestId: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+}

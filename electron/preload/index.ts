@@ -1,0 +1,168 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AppSettings,
+  BrowserBridgeRequest,
+  BrowserBridgeResponse,
+  FocusDirection,
+  MuxStateSnapshot,
+  PtySpawnOptions,
+  SplitOrientation,
+  Surface,
+} from '../../src/shared/types';
+
+export interface UnimuxApi {
+  getInitialState: () => Promise<MuxStateSnapshot>;
+  onStateChange: (cb: (state: MuxStateSnapshot) => void) => () => void;
+
+  // Terminal PTY
+  ptySpawn: (opts: PtySpawnOptions) => Promise<{ pid: number; cwd: string; shellName: string; history: string }>;
+  ptyWrite: (surfaceId: string, data: string) => void;
+  ptyResize: (surfaceId: string, cols: number, rows: number) => void;
+  ptyKill: (surfaceId: string) => void;
+  onPtyData: (cb: (surfaceId: string, data: string) => void) => () => void;
+  onPtyExit: (cb: (surfaceId: string, exitCode: number) => void) => () => void;
+
+  // Workspaces & Layout
+  createWorkspace: (opts?: { title?: string; cwd?: string; shellProfileId?: string; initialUrl?: string }) => Promise<void>;
+  selectWorkspace: (workspaceId: string) => Promise<void>;
+  selectWorkspaceByIndex: (index: number) => Promise<void>;
+  cycleWorkspace: (step: 1 | -1) => Promise<void>;
+  reorderWorkspaces: (fromIndex: number, toIndex: number) => Promise<void>;
+  renameWorkspace: (workspaceId: string, title: string) => Promise<void>;
+  setWorkspaceColor: (workspaceId: string, color: string) => Promise<void>;
+  closeWorkspace: (workspaceId: string) => Promise<void>;
+
+  splitPane: (opts: {
+    workspaceId?: string;
+    paneId?: string;
+    orientation: SplitOrientation;
+    surfaceType?: 'terminal' | 'browser';
+    url?: string;
+    shellProfileId?: string;
+  }) => Promise<void>;
+  createSurfaceInPane: (opts: {
+    workspaceId?: string;
+    paneId?: string;
+    surfaceType?: 'terminal' | 'browser';
+    url?: string;
+    shellProfileId?: string;
+  }) => Promise<void>;
+  focusPane: (workspaceId: string, paneId: string) => Promise<void>;
+  focusDirection: (direction: FocusDirection) => Promise<void>;
+  cycleFocus: (step: 1 | -1) => Promise<void>;
+  selectSurface: (surfaceId: string) => Promise<void>;
+  cycleSurface: (step: 1 | -1) => Promise<void>;
+  closeSurface: (surfaceId: string) => Promise<void>;
+  closePane: (workspaceId: string, paneId: string) => Promise<void>;
+  setSplitRatio: (workspaceId: string, splitId: string, ratio: number) => Promise<void>;
+  equalizeSplits: (workspaceId?: string) => Promise<void>;
+  toggleZoomPane: (workspaceId?: string, paneId?: string) => Promise<void>;
+  swapPanes: (workspaceId: string, paneAId: string, paneBId: string) => Promise<void>;
+  updateSurface: (surfaceId: string, patch: Partial<Surface>) => Promise<void>;
+  renameSurface: (surfaceId: string, title: string) => Promise<void>;
+
+  // Notifications & Status
+  markWorkspaceRead: (workspaceId: string) => Promise<void>;
+  clearAllNotifications: (workspaceId?: string) => Promise<void>;
+  jumpToLatestUnread: () => Promise<void>;
+  triggerTestNotification: () => Promise<void>;
+
+  // Settings
+  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
+
+  // Browser Bridge (Main -> Renderer webview)
+  onBrowserBridgeRequest: (cb: (req: BrowserBridgeRequest) => void) => () => void;
+  sendBrowserBridgeResponse: (resp: BrowserBridgeResponse) => void;
+
+  // Window & System
+  windowMinimize: () => void;
+  windowMaximizeToggle: () => void;
+  windowClose: () => void;
+  windowIsMaximized: () => Promise<boolean>;
+  onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
+  openExternalUrl: (url: string) => void;
+  openWebviewDevTools: (webContentsId: number) => void;
+  onShortcutAction: (cb: (action: string) => void) => () => void;
+}
+
+const api: UnimuxApi = {
+  getInitialState: () => ipcRenderer.invoke('mux:get-state'),
+  onStateChange: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, state: MuxStateSnapshot) => cb(state);
+    ipcRenderer.on('mux:state', handler);
+    return () => ipcRenderer.removeListener('mux:state', handler);
+  },
+
+  ptySpawn: (opts) => ipcRenderer.invoke('pty:spawn', opts),
+  ptyWrite: (surfaceId, data) => ipcRenderer.send('pty:write', surfaceId, data),
+  ptyResize: (surfaceId, cols, rows) => ipcRenderer.send('pty:resize', surfaceId, cols, rows),
+  ptyKill: (surfaceId) => ipcRenderer.send('pty:kill', surfaceId),
+  onPtyData: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, surfaceId: string, data: string) => cb(surfaceId, data);
+    ipcRenderer.on('pty:data', handler);
+    return () => ipcRenderer.removeListener('pty:data', handler);
+  },
+  onPtyExit: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, surfaceId: string, exitCode: number) => cb(surfaceId, exitCode);
+    ipcRenderer.on('pty:exit', handler);
+    return () => ipcRenderer.removeListener('pty:exit', handler);
+  },
+
+  createWorkspace: (opts) => ipcRenderer.invoke('mux:create-workspace', opts),
+  selectWorkspace: (workspaceId) => ipcRenderer.invoke('mux:select-workspace', workspaceId),
+  selectWorkspaceByIndex: (index) => ipcRenderer.invoke('mux:select-workspace-index', index),
+  cycleWorkspace: (step) => ipcRenderer.invoke('mux:cycle-workspace', step),
+  reorderWorkspaces: (fromIndex, toIndex) => ipcRenderer.invoke('mux:reorder-workspaces', fromIndex, toIndex),
+  renameWorkspace: (workspaceId, title) => ipcRenderer.invoke('mux:rename-workspace', workspaceId, title),
+  setWorkspaceColor: (workspaceId, color) => ipcRenderer.invoke('mux:set-workspace-color', workspaceId, color),
+  closeWorkspace: (workspaceId) => ipcRenderer.invoke('mux:close-workspace', workspaceId),
+
+  splitPane: (opts) => ipcRenderer.invoke('mux:split-pane', opts),
+  createSurfaceInPane: (opts) => ipcRenderer.invoke('mux:create-surface', opts),
+  focusPane: (workspaceId, paneId) => ipcRenderer.invoke('mux:focus-pane', workspaceId, paneId),
+  focusDirection: (direction) => ipcRenderer.invoke('mux:focus-direction', direction),
+  cycleFocus: (step) => ipcRenderer.invoke('mux:cycle-focus', step),
+  selectSurface: (surfaceId) => ipcRenderer.invoke('mux:select-surface', surfaceId),
+  cycleSurface: (step) => ipcRenderer.invoke('mux:cycle-surface', step),
+  closeSurface: (surfaceId) => ipcRenderer.invoke('mux:close-surface', surfaceId),
+  closePane: (workspaceId, paneId) => ipcRenderer.invoke('mux:close-pane', workspaceId, paneId),
+  setSplitRatio: (workspaceId, splitId, ratio) => ipcRenderer.invoke('mux:set-split-ratio', workspaceId, splitId, ratio),
+  equalizeSplits: (workspaceId) => ipcRenderer.invoke('mux:equalize-splits', workspaceId),
+  toggleZoomPane: (workspaceId, paneId) => ipcRenderer.invoke('mux:toggle-zoom', workspaceId, paneId),
+  swapPanes: (workspaceId, paneAId, paneBId) => ipcRenderer.invoke('mux:swap-panes', workspaceId, paneAId, paneBId),
+  updateSurface: (surfaceId, patch) => ipcRenderer.invoke('mux:update-surface', surfaceId, patch),
+  renameSurface: (surfaceId, title) => ipcRenderer.invoke('mux:rename-surface', surfaceId, title),
+
+  markWorkspaceRead: (workspaceId) => ipcRenderer.invoke('mux:mark-read', workspaceId),
+  clearAllNotifications: (workspaceId) => ipcRenderer.invoke('mux:clear-notifications', workspaceId),
+  jumpToLatestUnread: () => ipcRenderer.invoke('mux:jump-unread'),
+  triggerTestNotification: () => ipcRenderer.invoke('mux:test-notify'),
+
+  updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
+
+  onBrowserBridgeRequest: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, req: BrowserBridgeRequest) => cb(req);
+    ipcRenderer.on('browser:bridge-request', handler);
+    return () => ipcRenderer.removeListener('browser:bridge-request', handler);
+  },
+  sendBrowserBridgeResponse: (resp) => ipcRenderer.send('browser:bridge-response', resp),
+
+  windowMinimize: () => ipcRenderer.send('win:minimize'),
+  windowMaximizeToggle: () => ipcRenderer.send('win:maximize-toggle'),
+  windowClose: () => ipcRenderer.send('win:close'),
+  windowIsMaximized: () => ipcRenderer.invoke('win:is-maximized'),
+  onMaximizedChange: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, maximized: boolean) => cb(maximized);
+    ipcRenderer.on('win:maximized', handler);
+    return () => ipcRenderer.removeListener('win:maximized', handler);
+  },
+  openExternalUrl: (url) => ipcRenderer.send('sys:open-external', url),
+  openWebviewDevTools: (wcId) => ipcRenderer.send('sys:webview-devtools', wcId),
+  onShortcutAction: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, action: string) => cb(action);
+    ipcRenderer.on('mux:shortcut', handler);
+    return () => ipcRenderer.removeListener('mux:shortcut', handler);
+  },
+};
+
+contextBridge.exposeInMainWorld('unimux', api);

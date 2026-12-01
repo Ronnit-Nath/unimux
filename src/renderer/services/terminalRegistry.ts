@@ -1,0 +1,330 @@
+import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { Terminal } from '@xterm/xterm';
+import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
+
+interface TerminalEntry {
+  surfaceId: string;
+  terminal: Terminal;
+  fitAddon: FitAddon;
+  searchAddon: SearchAddon;
+  webglAddon: WebglAddon | null;
+  hostEl: HTMLDivElement;
+  opened: boolean;
+  ptySpawned: boolean;
+  resizeTimer: number | null;
+  lastCols: number;
+  lastRows: number;
+}
+
+class TerminalRegistry {
+  private entries = new Map<string, TerminalEntry>();
+  private currentSettings: AppSettings | null = null;
+  private onLinkClick: ((url: string, surfaceId: string) => void) | null = null;
+
+  constructor() {
+    window.unimux.onPtyData((surfaceId, data) => {
+      const entry = this.entries.get(surfaceId);
+      if (entry) {
+        entry.terminal.write(data);
+      }
+    });
+
+    window.unimux.onPtyExit((surfaceId, exitCode) => {
+      const entry = this.entries.get(surfaceId);
+      if (entry) {
+        entry.terminal.writeln(`\r\n\x1b[90m[Process exited with code ${exitCode}]\x1b[0m`);
+      }
+    });
+  }
+
+  setLinkHandler(handler: (url: string, surfaceId: string) => void): void {
+    this.onLinkClick = handler;
+  }
+
+  getOrCreate(
+    surface: TerminalSurface,
+    workspaceId: string,
+    paneId: string,
+    settings: AppSettings,
+    theme: ThemePalette,
+  ): TerminalEntry {
+    this.currentSettings = settings;
+    const existing = this.entries.get(surface.id);
+    if (existing) {
+      return existing;
+    }
+
+    const hostEl = document.createElement('div');
+    hostEl.className = 'terminal-host';
+
+    const terminal = new Terminal({
+      allowProposedApi: true,
+      fontFamily: settings.fontFamily,
+      fontSize: settings.fontSize,
+      lineHeight: settings.lineHeight,
+      cursorStyle: settings.cursorStyle,
+      cursorBlink: settings.cursorBlink,
+      scrollback: settings.scrollback,
+      theme: theme.terminal,
+      macOptionIsMeta: true,
+      rightClickSelectsWord: true,
+    });
+
+    const fitAddon = new FitAddon();
+    const searchAddon = new SearchAddon();
+    const unicodeAddon = new Unicode11Addon();
+    const webLinksAddon = new WebLinksAddon((_event, uri) => {
+      if (this.onLinkClick) {
+        this.onLinkClick(uri, surface.id);
+      } else {
+        window.unimux.openExternalUrl(uri);
+      }
+    });
+
+    terminal.loadAddon(fitAddon);
+    terminal.loadAddon(searchAddon);
+    terminal.loadAddon(unicodeAddon);
+    terminal.unicode.activeVersion = '11';
+    terminal.loadAddon(webLinksAddon);
+
+    terminal.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
+      if (ev.type !== 'keydown') return true;
+      const ctrl = ev.ctrlKey || ev.metaKey;
+      const shift = ev.shiftKey;
+      const alt = ev.altKey;
+      const key = ev.key.toLowerCase();
+
+      // Let Unimux global shortcuts bubble without xterm eating them.
+      if (
+        (ctrl && !alt && !shift && ['b', 'd', 'n', 't', 'w', ',', '/', '=', '-', '0', 'tab'].includes(key)) ||
+        (ctrl && !alt && !shift && /^[1-9]$/.test(key)) ||
+        (ctrl && !alt && shift && ['p', 'k', 'u', 'i', 'z', 'f', 'd', 'b', 'tab', '[', ']'].includes(key)) ||
+        (alt && !ctrl && !shift && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key))
+      ) {
+        return false;
+      }
+
+      // Copy / Paste handling
+      if (ctrl && shift && key === 'c') {
+        const sel = terminal.getSelection();
+        if (sel) void navigator.clipboard.writeText(sel);
+        return false;
+      }
+      if (ctrl && shift && key === 'v') {
+        void this.pasteFromClipboard(surface.id);
+        return false;
+      }
+      if (this.currentSettings?.smartCopyPaste && ctrl && !shift && !alt && key === 'c') {
+        const sel = terminal.getSelection();
+        if (sel) {
+          void navigator.clipboard.writeText(sel);
+          terminal.clearSelection();
+          return false;
+        }
+        return true; // Allow SIGINT ^C when nothing is selected
+      }
+      if (this.currentSettings?.smartCopyPaste && ctrl && !shift && !alt && key === 'v') {
+        void this.pasteFromClipboard(surface.id);
+        return false;
+      }
+
+      return true;
+    });
+
+    terminal.onSelectionChange(() => {
+      if (this.currentSettings?.copyOnSelect && terminal.hasSelection()) {
+        const sel = terminal.getSelection();
+        if (sel) void navigator.clipboard.writeText(sel);
+      }
+    });
+
+    terminal.onData((data) => {
+      window.unimux.ptyWrite(surface.id, data);
+    });
+
+    const entry: TerminalEntry = {
+      surfaceId: surface.id,
+      terminal,
+      fitAddon,
+      searchAddon,
+      webglAddon: null,
+      hostEl,
+      opened: false,
+      ptySpawned: false,
+      resizeTimer: null,
+      lastCols: 80,
+      lastRows: 24,
+    };
+
+    this.entries.set(surface.id, entry);
+    void this.ensurePtySpawned(entry, surface, workspaceId, paneId);
+    return entry;
+  }
+
+  private async ensurePtySpawned(
+    entry: TerminalEntry,
+    surface: TerminalSurface,
+    workspaceId: string,
+    paneId: string,
+  ): Promise<void> {
+    if (entry.ptySpawned) return;
+    entry.ptySpawned = true;
+    try {
+      const result = await window.unimux.ptySpawn({
+        surfaceId: surface.id,
+        workspaceId,
+        paneId,
+        cwd: surface.cwd,
+        shellProfileId: surface.shellProfileId,
+        cols: entry.lastCols,
+        rows: entry.lastRows,
+      });
+      if (result.history) {
+        entry.terminal.write(result.history);
+      }
+    } catch {
+      entry.ptySpawned = false;
+    }
+  }
+
+  attach(
+    surface: TerminalSurface,
+    workspaceId: string,
+    paneId: string,
+    containerEl: HTMLElement,
+    settings: AppSettings,
+    theme: ThemePalette,
+    shouldFocus: boolean,
+  ): void {
+    const entry = this.getOrCreate(surface, workspaceId, paneId, settings, theme);
+    if (entry.hostEl.parentElement !== containerEl) {
+      containerEl.innerHTML = '';
+      containerEl.appendChild(entry.hostEl);
+    }
+
+    if (!entry.opened) {
+      entry.opened = true;
+      entry.terminal.open(entry.hostEl);
+      try {
+        const webgl = new WebglAddon();
+        webgl.onContextLoss(() => {
+          webgl.dispose();
+          entry.webglAddon = null;
+        });
+        entry.terminal.loadAddon(webgl);
+        entry.webglAddon = webgl;
+      } catch {
+        // Canvas/DOM fallback works cleanly if WebGL is unavailable
+      }
+    }
+
+    this.fit(surface.id);
+    if (shouldFocus) {
+      requestAnimationFrame(() => entry.terminal.focus());
+    }
+  }
+
+  fit(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    if (!entry || !entry.opened) return;
+    if (!entry.hostEl.isConnected || entry.hostEl.clientWidth < 16 || entry.hostEl.clientHeight < 16) {
+      return;
+    }
+
+    if (entry.resizeTimer !== null) {
+      window.cancelAnimationFrame(entry.resizeTimer);
+    }
+    entry.resizeTimer = window.requestAnimationFrame(() => {
+      entry.resizeTimer = null;
+      try {
+        entry.fitAddon.fit();
+        const cols = entry.terminal.cols;
+        const rows = entry.terminal.rows;
+        if (cols !== entry.lastCols || rows !== entry.lastRows) {
+          entry.lastCols = cols;
+          entry.lastRows = rows;
+          window.unimux.ptyResize(surfaceId, cols, rows);
+        }
+      } catch {
+        // Ignore transient fit errors during layout transitions
+      }
+    });
+  }
+
+  focus(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    if (entry && entry.opened) {
+      entry.terminal.focus();
+    }
+  }
+
+  updateSettingsAndTheme(settings: AppSettings, theme: ThemePalette): void {
+    this.currentSettings = settings;
+    for (const entry of this.entries.values()) {
+      entry.terminal.options.fontFamily = settings.fontFamily;
+      entry.terminal.options.fontSize = settings.fontSize;
+      entry.terminal.options.lineHeight = settings.lineHeight;
+      entry.terminal.options.cursorStyle = settings.cursorStyle;
+      entry.terminal.options.cursorBlink = settings.cursorBlink;
+      entry.terminal.options.scrollback = settings.scrollback;
+      entry.terminal.options.theme = theme.terminal;
+      this.fit(entry.surfaceId);
+    }
+  }
+
+  syncActiveSurfaces(validIds: Set<string>): void {
+    for (const [id, entry] of this.entries.entries()) {
+      if (!validIds.has(id)) {
+        if (entry.resizeTimer !== null) window.cancelAnimationFrame(entry.resizeTimer);
+        entry.webglAddon?.dispose();
+        entry.terminal.dispose();
+        entry.hostEl.remove();
+        this.entries.delete(id);
+      }
+    }
+  }
+
+  find(surfaceId: string, query: string, direction: 'next' | 'prev', caseSensitive = false): boolean {
+    const entry = this.entries.get(surfaceId);
+    if (!entry || !query) return false;
+    return direction === 'next'
+      ? entry.searchAddon.findNext(query, { caseSensitive })
+      : entry.searchAddon.findPrevious(query, { caseSensitive });
+  }
+
+  clearSearch(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    entry?.searchAddon.clearDecorations();
+  }
+
+  clearTerminal(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    entry?.terminal.clear();
+  }
+
+  copySelection(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    if (!entry) return;
+    const sel = entry.terminal.getSelection();
+    if (sel) {
+      void navigator.clipboard.writeText(sel);
+    }
+  }
+
+  async pasteFromClipboard(surfaceId: string): Promise<void> {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        window.unimux.ptyWrite(surfaceId, text);
+      }
+    } catch {
+      // Clipboard read denied
+    }
+  }
+}
+
+export const terminalRegistry = new TerminalRegistry();

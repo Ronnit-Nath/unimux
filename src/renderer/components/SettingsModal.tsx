@@ -1,0 +1,363 @@
+import React, { useState } from 'react';
+import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
+import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
+import { useMuxStore } from '@renderer/store/useMuxStore';
+
+export const SettingsModal: React.FC = () => {
+  const open = useMuxStore((s) => s.settingsOpen);
+  const snapshot = useMuxStore((s) => s.snapshot);
+  const setOpen = useMuxStore((s) => s.setSettingsOpen);
+  const [copiedSocket, setCopiedSocket] = useState(false);
+
+  if (!open || !snapshot) return null;
+  const settings = snapshot.settings;
+
+  const update = (patch: Partial<typeof settings>) => {
+    void window.unimux.updateSettings(patch);
+  };
+
+  return (
+    <div
+      onClick={() => setOpen(false)}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 120,
+        background: 'rgba(0, 0, 0, 0.58)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: 'min(680px, 94vw)',
+          maxHeight: '86vh',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-strong)',
+          borderRadius: 12,
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            padding: '14px 18px',
+            borderBottom: '1px solid var(--border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Settings size={16} style={{ color: 'var(--accent)' }} />
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Unimux Settings</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => update(DEFAULT_SETTINGS)}
+              style={{
+                border: '1px solid var(--border)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-secondary)',
+                borderRadius: 6,
+                padding: '4px 10px',
+                fontSize: 11.5,
+                cursor: 'pointer',
+              }}
+            >
+              Reset Defaults
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setOpen(false)}>
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div style={{ flex: 1, overflowY: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* Themes */}
+          <section>
+            <SectionTitle>Theme</SectionTitle>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))', gap: 8 }}>
+              {THEMES.map((t) => {
+                const active = settings.themeId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => update({ themeId: t.id })}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 8,
+                      border: active ? '1.5px solid var(--accent)' : '1px solid var(--border)',
+                      background: t.ui.bgSurface,
+                      color: t.ui.textPrimary,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>{t.name}</span>
+                      {active && <Check size={13} style={{ color: t.ui.accent }} />}
+                    </div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {[t.terminal.background, t.ui.accent, t.terminal.green, t.terminal.yellow, t.terminal.red, t.terminal.magenta].map(
+                        (c, i) => (
+                          <span
+                            key={i}
+                            style={{
+                              width: 16,
+                              height: 8,
+                              borderRadius: 3,
+                              background: c,
+                              border: '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          />
+                        ),
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Typography & Cursor */}
+          <section>
+            <SectionTitle>Terminal Typography &amp; Cursor</SectionTitle>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <Field label="Font Family">
+                <input
+                  value={settings.fontFamily}
+                  onChange={(e) => update({ fontFamily: e.target.value })}
+                  style={inputStyle}
+                />
+              </Field>
+              <Field label="Default Shell Profile">
+                <select
+                  value={settings.defaultShellId}
+                  onChange={(e) => update({ defaultShellId: e.target.value })}
+                  style={inputStyle}
+                >
+                  <option value="auto">Auto (Recommended)</option>
+                  {snapshot.shellProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label={`Font Size (${settings.fontSize}px)`}>
+                <input
+                  type="range"
+                  min={10}
+                  max={22}
+                  step={0.5}
+                  value={settings.fontSize}
+                  onChange={(e) => update({ fontSize: Number(e.target.value) })}
+                  style={{ width: '100%' }}
+                />
+              </Field>
+
+              <Field label={`Line Height (${settings.lineHeight})`}>
+                <input
+                  type="range"
+                  min={1.0}
+                  max={1.8}
+                  step={0.05}
+                  value={settings.lineHeight}
+                  onChange={(e) => update({ lineHeight: Number(e.target.value) })}
+                  style={{ width: '100%' }}
+                />
+              </Field>
+
+              <Field label="Cursor Style">
+                <select
+                  value={settings.cursorStyle}
+                  onChange={(e) =>
+                    update({ cursorStyle: e.target.value as 'bar' | 'block' | 'underline' })
+                  }
+                  style={inputStyle}
+                >
+                  <option value="bar">Bar</option>
+                  <option value="block">Block</option>
+                  <option value="underline">Underline</option>
+                </select>
+              </Field>
+
+              <Field label="Scrollback Lines">
+                <input
+                  type="number"
+                  min={500}
+                  max={100000}
+                  step={500}
+                  value={settings.scrollback}
+                  onChange={(e) => update({ scrollback: Number(e.target.value) || 10000 })}
+                  style={inputStyle}
+                />
+              </Field>
+            </div>
+          </section>
+
+          {/* Behavior Toggles */}
+          <section>
+            <SectionTitle>Behavior &amp; Notifications</SectionTitle>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <ToggleRow
+                label="Cursor Blink"
+                checked={settings.cursorBlink}
+                onChange={(v) => update({ cursorBlink: v })}
+              />
+              <ToggleRow
+                label="Smart Ctrl+C / Ctrl+V"
+                checked={settings.smartCopyPaste}
+                onChange={(v) => update({ smartCopyPaste: v })}
+              />
+              <ToggleRow
+                label="Copy on Selection"
+                checked={settings.copyOnSelect}
+                onChange={(v) => update({ copyOnSelect: v })}
+              />
+              <ToggleRow
+                label="Open Links in Embedded Browser"
+                checked={settings.openLinksInEmbeddedBrowser}
+                onChange={(v) => update({ openLinksInEmbeddedBrowser: v })}
+              />
+              <ToggleRow
+                label="Desktop Notifications"
+                checked={settings.desktopNotifications}
+                onChange={(v) => update({ desktopNotifications: v })}
+              />
+              <ToggleRow
+                label="Background Bell Alerts"
+                checked={settings.bellTriggersNotification}
+                onChange={(v) => update({ bellTriggersNotification: v })}
+              />
+              <ToggleRow
+                label="Restore Session on Launch"
+                checked={settings.restoreSessionOnLaunch}
+                onChange={(v) => update({ restoreSessionOnLaunch: v })}
+              />
+            </div>
+          </section>
+
+          {/* CLI & Socket Info */}
+          <section>
+            <SectionTitle>CLI &amp; Automation Socket</SectionTitle>
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 8,
+                background: 'var(--bg-base)',
+                border: '1px solid var(--border)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <Terminal size={13} style={{ color: 'var(--accent)' }} />
+                  <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
+                    {snapshot.socketPath}
+                  </code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(snapshot.socketPath);
+                    setCopiedSocket(true);
+                    setTimeout(() => setCopiedSocket(false), 1500);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '3px 8px',
+                    borderRadius: 5,
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-elevated)',
+                    color: 'var(--text-primary)',
+                    fontSize: 11,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {copiedSocket ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedSocket ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Both <code style={{ fontFamily: 'var(--font-mono)' }}>unimux</code> and{' '}
+                <code style={{ fontFamily: 'var(--font-mono)' }}>cmux</code> commands are automatically available inside every terminal pane.
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div
+    style={{
+      fontSize: 11,
+      fontWeight: 700,
+      letterSpacing: '0.06em',
+      textTransform: 'uppercase',
+      color: 'var(--text-muted)',
+      marginBottom: 8,
+    }}
+  >
+    {children}
+  </div>
+);
+
+const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{label}</span>
+    {children}
+  </label>
+);
+
+const ToggleRow: React.FC<{ label: string; checked: boolean; onChange: (v: boolean) => void }> = ({
+  label,
+  checked,
+  onChange,
+}) => (
+  <label
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '8px 10px',
+      borderRadius: 7,
+      background: 'var(--bg-surface)',
+      border: '1px solid var(--border)',
+      cursor: 'pointer',
+      fontSize: 12,
+    }}
+  >
+    <span>{label}</span>
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+  </label>
+);
+
+const inputStyle: React.CSSProperties = {
+  background: 'var(--bg-base)',
+  border: '1px solid var(--border)',
+  borderRadius: 6,
+  padding: '6px 9px',
+  color: 'var(--text-primary)',
+  fontSize: 12.5,
+  outline: 'none',
+};

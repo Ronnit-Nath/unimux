@@ -1,0 +1,853 @@
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import {
+  addSurfaceToPane,
+  collectPanes,
+  collectSurfaceIds,
+  createId,
+  createPaneNode,
+  cyclePaneFocus,
+  equalizeSplits,
+  findAdjacentPane,
+  findPane,
+  findPaneBySurfaceId,
+  removePaneFromTree,
+  removeSurfaceFromTree,
+  setActiveSurfaceInPane,
+  splitPane,
+  swapPanesInTree,
+  updateSplitRatio,
+} from '../../src/shared/splitTree';
+import { DEFAULT_SETTINGS, WORKSPACE_COLORS } from '../../src/shared/themes';
+import type {
+  AppSettings,
+  BrowserSurface,
+  FocusDirection,
+  LogEntry,
+  MuxStateSnapshot,
+  NotificationItem,
+  ShellProfile,
+  SplitOrientation,
+  Surface,
+  TerminalSurface,
+  Workspace,
+  WorkspaceMetadata,
+} from '../../src/shared/types';
+import { SessionStore } from './sessionStore';
+
+export class MuxStateManager extends EventEmitter {
+  private workspaces: Workspace[] = [];
+  private surfaces: Record<string, Surface> = {};
+  private activeWorkspaceId = '';
+  private notifications: NotificationItem[] = [];
+  private metadata: Record<string, WorkspaceMetadata> = {};
+  private settings: AppSettings = { ...DEFAULT_SETTINGS };
+  private shellProfiles: ShellProfile[] = [];
+  private socketPath = '';
+  private saveTimer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly store: SessionStore,
+    shellProfiles: ShellProfile[],
+    socketPath: string,
+  ) {
+    super();
+    this.shellProfiles = shellProfiles;
+    this.socketPath = socketPath;
+    this.settings = store.loadSettings();
+
+    const restored = this.settings.restoreSessionOnLaunch ? store.loadSession() : null;
+    if (restored) {
+      this.workspaces = restored.workspaces;
+      this.surfaces = restored.surfaces;
+      this.activeWorkspaceId = restored.activeWorkspaceId;
+    } else {
+      this.createInitialWorkspace();
+    }
+  }
+
+  private createInitialWorkspace(): void {
+    const home = os.homedir();
+    const termId = createId('surf');
+    const pane = createPaneNode([termId], termId);
+    const wsId = createId('ws');
+    const now = Date.now();
+
+    this.surfaces[termId] = {
+      id: termId,
+      type: 'terminal',
+      title: path.basename(home) || 'Terminal',
+      cwd: home,
+      createdAt: now,
+    };
+
+    this.workspaces = [
+      {
+        id: wsId,
+        title: path.basename(home) || 'Workspace 1',
+        color: WORKSPACE_COLORS[0],
+        root: pane,
+        focusedPaneId: pane.id,
+        zoomedPaneId: null,
+        cwd: home,
+        statuses: {},
+        progress: null,
+        logs: [],
+        unreadCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    this.activeWorkspaceId = wsId;
+  }
+
+  getSnapshot(): MuxStateSnapshot {
+    return {
+      workspaces: this.workspaces,
+      surfaces: this.surfaces,
+      activeWorkspaceId: this.activeWorkspaceId,
+      notifications: this.notifications,
+      metadata: this.metadata,
+      settings: this.settings,
+      shellProfiles: this.shellProfiles,
+      socketPath: this.socketPath,
+    };
+  }
+
+  getSettings(): AppSettings {
+    return this.settings;
+  }
+
+  getWorkspaces(): Workspace[] {
+    return this.workspaces;
+  }
+
+  getWorkspace(idOrRef?: string): Workspace | undefined {
+    if (!idOrRef) return this.workspaces.find((w) => w.id === this.activeWorkspaceId);
+    return (
+      this.workspaces.find((w) => w.id === idOrRef) ??
+      this.workspaces.find((w) => (w.customTitle ?? w.title).toLowerCase() === idOrRef.toLowerCase())
+    );
+  }
+
+  getSurface(surfaceId: string): Surface | undefined {
+    return this.surfaces[surfaceId];
+  }
+
+  getActiveWorkspace(): Workspace {
+    return this.workspaces.find((w) => w.id === this.activeWorkspaceId) ?? this.workspaces[0];
+  }
+
+  getWorkspaceForSurface(surfaceId: string): Workspace | undefined {
+    return this.workspaces.find((w) => collectSurfaceIds(w.root).includes(surfaceId));
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.store.saveSession({
+        version: 1,
+        activeWorkspaceId: this.activeWorkspaceId,
+        workspaces: this.workspaces,
+        surfaces: this.surfaces,
+      });
+    }, 350);
+  }
+
+  flushSave(): void {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.store.saveSession({
+      version: 1,
+      activeWorkspaceId: this.activeWorkspaceId,
+      workspaces: this.workspaces,
+      surfaces: this.surfaces,
+    });
+  }
+
+  private emitChanged(): void {
+    this.scheduleSave();
+    this.emit('changed', this.getSnapshot());
+  }
+
+  updateSettings(patch: Partial<AppSettings>): AppSettings {
+    this.settings = { ...this.settings, ...patch };
+    this.store.saveSettings(this.settings);
+    this.emit('changed', this.getSnapshot());
+    return this.settings;
+  }
+
+  setMetadata(nextMetadata: Record<string, WorkspaceMetadata>): void {
+    this.metadata = nextMetadata;
+    this.emit('changed', this.getSnapshot());
+  }
+
+  createWorkspace(opts?: {
+    title?: string;
+    cwd?: string;
+    color?: string;
+    shellProfileId?: string;
+    initialUrl?: string;
+    activate?: boolean;
+  }): { workspace: Workspace; surface: Surface; paneId: string } {
+    const cwd = opts?.cwd || this.getActiveWorkspace()?.cwd || os.homedir();
+    const now = Date.now();
+    const surfaceId = createId('surf');
+    const pane = createPaneNode([surfaceId], surfaceId);
+    const wsId = createId('ws');
+    const color = opts?.color || WORKSPACE_COLORS[this.workspaces.length % WORKSPACE_COLORS.length];
+
+    const surface: Surface = opts?.initialUrl
+      ? ({
+          id: surfaceId,
+          type: 'browser',
+          title: 'Browser',
+          url: opts.initialUrl,
+          createdAt: now,
+        } satisfies BrowserSurface)
+      : ({
+          id: surfaceId,
+          type: 'terminal',
+          title: path.basename(cwd) || 'Terminal',
+          cwd,
+          shellProfileId: opts?.shellProfileId,
+          createdAt: now,
+        } satisfies TerminalSurface);
+
+    const workspace: Workspace = {
+      id: wsId,
+      title: opts?.title || path.basename(cwd) || `Workspace ${this.workspaces.length + 1}`,
+      customTitle: opts?.title,
+      color,
+      root: pane,
+      focusedPaneId: pane.id,
+      zoomedPaneId: null,
+      cwd,
+      statuses: {},
+      progress: null,
+      logs: [],
+      unreadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.surfaces[surfaceId] = surface;
+    this.workspaces = [...this.workspaces, workspace];
+    if (opts?.activate !== false) {
+      this.activeWorkspaceId = wsId;
+    }
+    this.emitChanged();
+    return { workspace, surface, paneId: pane.id };
+  }
+
+  selectWorkspace(workspaceId: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.activeWorkspaceId = ws.id;
+    this.markWorkspaceRead(ws.id);
+    this.emitChanged();
+    return true;
+  }
+
+  selectWorkspaceByIndex(index: number): boolean {
+    const ws = this.workspaces[index];
+    if (!ws) return false;
+    return this.selectWorkspace(ws.id);
+  }
+
+  cycleWorkspace(step: 1 | -1): Workspace {
+    const idx = this.workspaces.findIndex((w) => w.id === this.activeWorkspaceId);
+    const nextIdx = (idx + step + this.workspaces.length) % this.workspaces.length;
+    const next = this.workspaces[nextIdx];
+    this.selectWorkspace(next.id);
+    return next;
+  }
+
+  reorderWorkspaces(fromIndex: number, toIndex: number): void {
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= this.workspaces.length ||
+      toIndex >= this.workspaces.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const list = [...this.workspaces];
+    const [moved] = list.splice(fromIndex, 1);
+    list.splice(toIndex, 0, moved);
+    this.workspaces = list;
+    this.emitChanged();
+  }
+
+  renameWorkspace(workspaceId: string, title: string): boolean {
+    const trimmed = title.trim();
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            customTitle: trimmed || undefined,
+            title: trimmed || (path.basename(w.cwd) || w.title),
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  setWorkspaceColor(workspaceId: string, color: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, color, updatedAt: Date.now() } : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  closeWorkspace(workspaceId: string): string[] {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return [];
+    const removedSurfaceIds = collectSurfaceIds(ws.root);
+
+    if (this.workspaces.length <= 1) {
+      // Replace the last workspace with a fresh one so the window stays usable.
+      for (const id of removedSurfaceIds) {
+        delete this.surfaces[id];
+      }
+      this.notifications = this.notifications.filter((n) => n.workspaceId !== ws.id);
+      this.createInitialWorkspace();
+      this.emitChanged();
+      return removedSurfaceIds;
+    }
+
+    const idx = this.workspaces.findIndex((w) => w.id === ws.id);
+    this.workspaces = this.workspaces.filter((w) => w.id !== ws.id);
+    for (const id of removedSurfaceIds) {
+      delete this.surfaces[id];
+    }
+    this.notifications = this.notifications.filter((n) => n.workspaceId !== ws.id);
+
+    if (this.activeWorkspaceId === ws.id) {
+      const next = this.workspaces[Math.min(idx, this.workspaces.length - 1)];
+      this.activeWorkspaceId = next.id;
+    }
+    this.emitChanged();
+    return removedSurfaceIds;
+  }
+
+  splitWorkspacePane(opts: {
+    workspaceId?: string;
+    paneId?: string;
+    orientation: SplitOrientation;
+    surfaceType?: 'terminal' | 'browser';
+    url?: string;
+    cwd?: string;
+    shellProfileId?: string;
+  }): { workspace: Workspace; newPaneId: string; surface: Surface } | null {
+    const ws = this.getWorkspace(opts.workspaceId);
+    if (!ws) return null;
+    const targetPaneId = opts.paneId || ws.focusedPaneId;
+    const now = Date.now();
+    const surfaceId = createId('surf');
+    const cwd = opts.cwd || ws.cwd;
+
+    const surface: Surface =
+      opts.surfaceType === 'browser'
+        ? ({
+            id: surfaceId,
+            type: 'browser',
+            title: opts.url ? safeUrlTitle(opts.url) : 'Browser',
+            url: opts.url || 'https://example.com',
+            createdAt: now,
+          } satisfies BrowserSurface)
+        : ({
+            id: surfaceId,
+            type: 'terminal',
+            title: path.basename(cwd) || 'Terminal',
+            cwd,
+            shellProfileId: opts.shellProfileId,
+            createdAt: now,
+          } satisfies TerminalSurface);
+
+    const res = splitPane(ws.root, targetPaneId, opts.orientation, surfaceId);
+    if (!res) return null;
+
+    this.surfaces[surfaceId] = surface;
+    const updatedWs: Workspace = {
+      ...ws,
+      root: res.root,
+      focusedPaneId: res.newPane.id,
+      zoomedPaneId: null,
+      updatedAt: now,
+    };
+    this.workspaces = this.workspaces.map((w) => (w.id === ws.id ? updatedWs : w));
+    this.emitChanged();
+    return { workspace: updatedWs, newPaneId: res.newPane.id, surface };
+  }
+
+  createSurfaceInPane(opts: {
+    workspaceId?: string;
+    paneId?: string;
+    surfaceType?: 'terminal' | 'browser';
+    url?: string;
+    cwd?: string;
+    shellProfileId?: string;
+    activate?: boolean;
+  }): { workspace: Workspace; paneId: string; surface: Surface } | null {
+    const ws = this.getWorkspace(opts.workspaceId);
+    if (!ws) return null;
+    const paneId = opts.paneId || ws.focusedPaneId;
+    if (!findPane(ws.root, paneId)) return null;
+
+    const now = Date.now();
+    const surfaceId = createId('surf');
+    const cwd = opts.cwd || ws.cwd;
+
+    const surface: Surface =
+      opts.surfaceType === 'browser'
+        ? ({
+            id: surfaceId,
+            type: 'browser',
+            title: opts.url ? safeUrlTitle(opts.url) : 'Browser',
+            url: opts.url || 'https://example.com',
+            createdAt: now,
+          } satisfies BrowserSurface)
+        : ({
+            id: surfaceId,
+            type: 'terminal',
+            title: path.basename(cwd) || 'Terminal',
+            cwd,
+            shellProfileId: opts.shellProfileId,
+            createdAt: now,
+          } satisfies TerminalSurface);
+
+    this.surfaces[surfaceId] = surface;
+    const nextRoot = addSurfaceToPane(ws.root, paneId, surfaceId, opts.activate !== false);
+    const updatedWs: Workspace = {
+      ...ws,
+      root: nextRoot,
+      focusedPaneId: opts.activate !== false ? paneId : ws.focusedPaneId,
+      updatedAt: now,
+    };
+    this.workspaces = this.workspaces.map((w) => (w.id === ws.id ? updatedWs : w));
+    this.emitChanged();
+    return { workspace: updatedWs, paneId, surface };
+  }
+
+  focusPane(workspaceId: string | undefined, paneId: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws || !findPane(ws.root, paneId)) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, focusedPaneId: paneId } : w,
+    );
+    const pane = findPane(ws.root, paneId);
+    if (pane) {
+      this.clearSurfaceUnread(pane.activeSurfaceId);
+    }
+    this.emitChanged();
+    return true;
+  }
+
+  focusDirection(direction: FocusDirection, workspaceId?: string): string | null {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return null;
+    const targetId = findAdjacentPane(ws.root, ws.focusedPaneId, direction);
+    if (!targetId) return null;
+    this.focusPane(ws.id, targetId);
+    return targetId;
+  }
+
+  cycleFocus(step: 1 | -1, workspaceId?: string): string | null {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return null;
+    const targetId = cyclePaneFocus(ws.root, ws.focusedPaneId, step);
+    if (!targetId) return null;
+    this.focusPane(ws.id, targetId);
+    return targetId;
+  }
+
+  selectSurface(surfaceId: string): boolean {
+    const ws = this.getWorkspaceForSurface(surfaceId);
+    if (!ws) return false;
+    const pane = findPaneBySurfaceId(ws.root, surfaceId);
+    if (!pane) return false;
+    const nextRoot = setActiveSurfaceInPane(ws.root, pane.id, surfaceId);
+    this.activeWorkspaceId = ws.id;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, root: nextRoot, focusedPaneId: pane.id } : w,
+    );
+    this.clearSurfaceUnread(surfaceId);
+    this.emitChanged();
+    return true;
+  }
+
+  cycleSurfaceInFocusedPane(step: 1 | -1): void {
+    const ws = this.getActiveWorkspace();
+    const pane = findPane(ws.root, ws.focusedPaneId);
+    if (!pane || pane.surfaceIds.length <= 1) return;
+    const idx = pane.surfaceIds.indexOf(pane.activeSurfaceId);
+    const nextIdx = (idx + step + pane.surfaceIds.length) % pane.surfaceIds.length;
+    this.selectSurface(pane.surfaceIds[nextIdx]);
+  }
+
+  closeSurface(surfaceId: string): { closed: boolean; closedWorkspace?: boolean } {
+    const ws = this.getWorkspaceForSurface(surfaceId);
+    if (!ws) return { closed: false };
+
+    const { root: nextRoot, fallbackPaneId } = removeSurfaceFromTree(ws.root, surfaceId);
+    delete this.surfaces[surfaceId];
+    this.notifications = this.notifications.map((n) =>
+      n.surfaceId === surfaceId ? { ...n, surfaceId: undefined } : n,
+    );
+
+    if (!nextRoot) {
+      this.closeWorkspace(ws.id);
+      return { closed: true, closedWorkspace: true };
+    }
+
+    const nextFocused =
+      ws.focusedPaneId && findPane(nextRoot, ws.focusedPaneId)
+        ? ws.focusedPaneId
+        : (fallbackPaneId ?? collectPanes(nextRoot)[0].id);
+
+    const nextZoomed = ws.zoomedPaneId && findPane(nextRoot, ws.zoomedPaneId) ? ws.zoomedPaneId : null;
+
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            root: nextRoot,
+            focusedPaneId: nextFocused,
+            zoomedPaneId: nextZoomed,
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.recomputeUnreadCount(ws.id);
+    this.emitChanged();
+    return { closed: true };
+  }
+
+  closePane(workspaceId: string, paneId: string): string[] {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return [];
+    const pane = findPane(ws.root, paneId);
+    if (!pane) return [];
+    const removedIds = [...pane.surfaceIds];
+
+    const { root: nextRoot, fallbackPaneId } = removePaneFromTree(ws.root, paneId);
+    for (const id of removedIds) {
+      delete this.surfaces[id];
+    }
+
+    if (!nextRoot) {
+      this.closeWorkspace(ws.id);
+      return removedIds;
+    }
+
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            root: nextRoot,
+            focusedPaneId: fallbackPaneId ?? collectPanes(nextRoot)[0].id,
+            zoomedPaneId: ws.zoomedPaneId === paneId ? null : ws.zoomedPaneId,
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.recomputeUnreadCount(ws.id);
+    this.emitChanged();
+    return removedIds;
+  }
+
+  setSplitRatio(workspaceId: string, splitId: string, ratio: number): void {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return;
+    const nextRoot = updateSplitRatio(ws.root, splitId, ratio);
+    if (nextRoot === ws.root) return;
+    this.workspaces = this.workspaces.map((w) => (w.id === ws.id ? { ...w, root: nextRoot } : w));
+    this.emitChanged();
+  }
+
+  equalizeWorkspaceSplits(workspaceId?: string): void {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, root: equalizeSplits(w.root) } : w,
+    );
+    this.emitChanged();
+  }
+
+  toggleZoomPane(workspaceId?: string, paneId?: string): void {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return;
+    const target = paneId || ws.focusedPaneId;
+    const nextZoomed = ws.zoomedPaneId === target ? null : target;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, zoomedPaneId: nextZoomed } : w,
+    );
+    this.emitChanged();
+  }
+
+  swapPanes(workspaceId: string, paneAId: string, paneBId: string): void {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return;
+    const nextRoot = swapPanesInTree(ws.root, paneAId, paneBId);
+    this.workspaces = this.workspaces.map((w) => (w.id === ws.id ? { ...w, root: nextRoot } : w));
+    this.emitChanged();
+  }
+
+  updateSurface(surfaceId: string, patch: Partial<Surface>): void {
+    const existing = this.surfaces[surfaceId];
+    if (!existing) return;
+    this.surfaces[surfaceId] = { ...existing, ...patch } as Surface;
+
+    // Keep workspace cwd/title synced with its active terminal when not custom-renamed
+    const ws = this.getWorkspaceForSurface(surfaceId);
+    if (ws && existing.type === 'terminal' && typeof (patch as Partial<TerminalSurface>).cwd === 'string') {
+      const nextCwd = (patch as Partial<TerminalSurface>).cwd!;
+      const activePane = findPane(ws.root, ws.focusedPaneId);
+      if (activePane?.activeSurfaceId === surfaceId) {
+        this.workspaces = this.workspaces.map((w) =>
+          w.id === ws.id
+            ? {
+                ...w,
+                cwd: nextCwd,
+                title: w.customTitle ? w.title : path.basename(nextCwd) || w.title,
+              }
+            : w,
+        );
+      }
+    }
+    this.emitChanged();
+  }
+
+  renameSurface(surfaceId: string, title: string): void {
+    const existing = this.surfaces[surfaceId];
+    if (!existing) return;
+    const trimmed = title.trim();
+    this.surfaces[surfaceId] = {
+      ...existing,
+      customTitle: trimmed || undefined,
+      title: trimmed || existing.title,
+    };
+    this.emitChanged();
+  }
+
+  addNotification(opts: {
+    workspaceId?: string;
+    surfaceId?: string;
+    title: string;
+    subtitle?: string;
+    body: string;
+    level?: 'info' | 'success' | 'warn' | 'error';
+  }): NotificationItem {
+    const ws =
+      (opts.surfaceId ? this.getWorkspaceForSurface(opts.surfaceId) : undefined) ??
+      this.getWorkspace(opts.workspaceId) ??
+      this.getActiveWorkspace();
+
+    const isCurrentlyViewed =
+      ws.id === this.activeWorkspaceId &&
+      (!opts.surfaceId || findPane(ws.root, ws.focusedPaneId)?.activeSurfaceId === opts.surfaceId);
+
+    const item: NotificationItem = {
+      id: createId('notif'),
+      workspaceId: ws.id,
+      surfaceId: opts.surfaceId,
+      title: opts.title,
+      subtitle: opts.subtitle,
+      body: opts.body,
+      level: opts.level ?? 'info',
+      read: isCurrentlyViewed,
+      createdAt: Date.now(),
+    };
+
+    this.notifications = [item, ...this.notifications].slice(0, 120);
+
+    if (!isCurrentlyViewed && opts.surfaceId && this.surfaces[opts.surfaceId]) {
+      this.surfaces[opts.surfaceId] = { ...this.surfaces[opts.surfaceId], hasUnread: true };
+    }
+    this.recomputeUnreadCount(ws.id);
+    this.emitChanged();
+    return item;
+  }
+
+  markWorkspaceRead(workspaceId: string): void {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return;
+    const ids = new Set(collectSurfaceIds(ws.root));
+    for (const id of ids) {
+      if (this.surfaces[id]?.hasUnread) {
+        this.surfaces[id] = { ...this.surfaces[id], hasUnread: false };
+      }
+    }
+    this.notifications = this.notifications.map((n) =>
+      n.workspaceId === ws.id ? { ...n, read: true } : n,
+    );
+    this.workspaces = this.workspaces.map((w) => (w.id === ws.id ? { ...w, unreadCount: 0 } : w));
+  }
+
+  clearSurfaceUnread(surfaceId: string): void {
+    if (this.surfaces[surfaceId]?.hasUnread) {
+      this.surfaces[surfaceId] = { ...this.surfaces[surfaceId], hasUnread: false };
+    }
+    this.notifications = this.notifications.map((n) =>
+      n.surfaceId === surfaceId ? { ...n, read: true } : n,
+    );
+    const ws = this.getWorkspaceForSurface(surfaceId);
+    if (ws) {
+      this.recomputeUnreadCount(ws.id);
+    }
+  }
+
+  clearAllNotifications(workspaceId?: string): void {
+    if (workspaceId) {
+      const ws = this.getWorkspace(workspaceId);
+      if (!ws) return;
+      this.notifications = this.notifications.filter((n) => n.workspaceId !== ws.id);
+      this.markWorkspaceRead(ws.id);
+    } else {
+      this.notifications = [];
+      for (const ws of this.workspaces) {
+        this.markWorkspaceRead(ws.id);
+      }
+    }
+    this.emitChanged();
+  }
+
+  jumpToLatestUnread(): boolean {
+    const unread = this.notifications.find((n) => !n.read);
+    if (!unread) {
+      const unreadWs = this.workspaces.find((w) => w.unreadCount > 0);
+      if (!unreadWs) return false;
+      return this.selectWorkspace(unreadWs.id);
+    }
+    if (unread.surfaceId && this.surfaces[unread.surfaceId]) {
+      return this.selectSurface(unread.surfaceId);
+    }
+    return this.selectWorkspace(unread.workspaceId);
+  }
+
+  private recomputeUnreadCount(workspaceId: string): void {
+    const unreadNotifs = this.notifications.filter((n) => n.workspaceId === workspaceId && !n.read).length;
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    const unreadSurfaces = collectSurfaceIds(ws.root).filter((id) => this.surfaces[id]?.hasUnread).length;
+    const unreadCount = Math.max(unreadNotifs, unreadSurfaces);
+    this.workspaces = this.workspaces.map((w) => (w.id === workspaceId ? { ...w, unreadCount } : w));
+  }
+
+  setStatus(workspaceId: string | undefined, key: string, label: string, color?: string, icon?: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            statuses: {
+              ...w.statuses,
+              [key]: { key, label, color, icon, updatedAt: Date.now() },
+            },
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  clearStatus(workspaceId: string | undefined, key: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const next = { ...ws.statuses };
+    delete next[key];
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, statuses: next, updatedAt: Date.now() } : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  setProgress(workspaceId: string | undefined, value: number, label?: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const clamped = Math.max(0, Math.min(1, value));
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            progress: { value: clamped, label, updatedAt: Date.now() },
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  clearProgress(workspaceId: string | undefined): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, progress: null, updatedAt: Date.now() } : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  appendLog(
+    workspaceId: string | undefined,
+    message: string,
+    level: LogEntry['level'] = 'info',
+    source?: string,
+  ): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const entry: LogEntry = {
+      id: createId('log'),
+      level,
+      source,
+      message,
+      timestamp: Date.now(),
+    };
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id
+        ? {
+            ...w,
+            logs: [...w.logs, entry].slice(-50),
+            updatedAt: Date.now(),
+          }
+        : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+
+  clearLogs(workspaceId: string | undefined): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    this.workspaces = this.workspaces.map((w) =>
+      w.id === ws.id ? { ...w, logs: [], updatedAt: Date.now() } : w,
+    );
+    this.emitChanged();
+    return true;
+  }
+}
+
+function safeUrlTitle(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    return u.host || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
