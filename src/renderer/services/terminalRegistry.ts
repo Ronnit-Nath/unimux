@@ -316,10 +316,15 @@ class TerminalRegistry {
   }
 
   async pasteFromClipboard(surfaceId: string): Promise<void> {
+    const entry = this.entries.get(surfaceId);
+    if (!entry) return;
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        window.unimux.ptyWrite(surfaceId, text);
+        // terminal.paste() wraps the text in \e[200~ ... \e[201~ when the program enabled
+        // bracketed paste mode and normalizes newlines; the result reaches the PTY via onData.
+        // Writing raw text to the PTY would run each pasted line immediately.
+        entry.terminal.paste(text);
       }
     } catch {
       // Clipboard read denied
