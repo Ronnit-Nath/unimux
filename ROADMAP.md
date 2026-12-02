@@ -166,7 +166,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - When a pane's process exits, keep the pane and its output.
   - Show a bar with the exit code and Restart, Resume (runs the agent's resume command, e.g. `claude --continue`) and Close buttons.
 
-- [ ] **B5. Agent teams in panes** (after B3, whose badges and notifications teammates use)
+- [ ] **B5. Agent teams in panes** (**deferred**: dropped from Phase B by the user's decision; Claude Code's tmux teammate mode isn't documented for native Windows, so the shim would be guesswork)
   - **Check first.** Read Claude Code's agent-teams docs for the exact tmux commands, arguments, output formats and env vars it relies on, and confirm that Claude Code uses tmux teammate mode on native Windows at all. If it doesn't, stop and report before building anything. The implementation is our own, built from what the docs say.
   - **Launch.** `unimux claude-teams`, and a toggle in Settings, start Claude Code in the calling pane with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` and teammate mode set to tmux, with a tmux shim first on `PATH` in that pane.
   - **The tmux shim** translates the tmux commands Claude Code uses into control-pipe calls: `split-window`, `send-keys`, `capture-pane`, `list-panes`, `kill-pane` and `display-message`.
