@@ -141,8 +141,9 @@ export class AttentionMonitor {
         this.addingOwn = false;
       }
     }
+    // A covering notification already toasted (with its own sound): no second sound either.
     if (plan.toast && !covered) this.deps.toast(title, body, surfaceId, !plan.sound);
-    else if (plan.sound) this.deps.beep();
+    else if (plan.sound && !covered) this.deps.beep();
     if (plan.flash) win?.flashFrame(true);
   }
 }

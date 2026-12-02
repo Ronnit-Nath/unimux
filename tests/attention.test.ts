@@ -125,6 +125,14 @@ describe('B3: alerts on state changes', () => {
     expect(t.win.flashFrame).toHaveBeenCalledWith(true);
   });
 
+  it('with sound on, a pane a notification already covered does not beep on top of that toast', () => {
+    t.mux.updateSettings({ alertSound: true });
+    t.mux.addNotification({ surfaceId: t.sid, title: 'Claude', body: 'Needs you' });
+    t.change(waiting(t.now(), 'Needs you'));
+    expect(t.toast).not.toHaveBeenCalled();
+    expect(t.beep).not.toHaveBeenCalled();
+  });
+
   it('escalation: still waiting after N minutes notifies again, once', () => {
     t.mux.updateSettings({ escalationMinutes: 5 });
     t.change(waiting(t.now()));
