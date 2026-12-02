@@ -166,4 +166,22 @@ describe('C2: the Restore Scrollback setting', () => {
       await core.shutdown();
     }
   }, 30000);
+
+  it('a save that failed is tried again on the next tick', async () => {
+    const { vi } = await import('vitest');
+    const { ScrollbackStore } = await import('../electron/main/scrollbackStore');
+    const { core, exists } = await startCore();
+    try {
+      const spy = vi.spyOn(ScrollbackStore.prototype, 'save').mockImplementationOnce(() => {
+        throw new Error('EBUSY');
+      });
+      await core.saveScrollback(false);
+      expect(exists()).toBe(false);
+      spy.mockRestore();
+      await core.saveScrollback(false);
+      expect(exists()).toBe(true);
+    } finally {
+      await core.shutdown();
+    }
+  }, 30000);
 });

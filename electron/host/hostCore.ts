@@ -251,6 +251,8 @@ export class HostCore extends EventEmitter {
         if (saved?.text) this.scrollback.save(sid, saved);
       } catch (err) {
         this.log(`couldn't save scrollback of ${sid}: ${String(err)}`);
+        // Tried again on the next tick, even if the terminal stays idle (e.g. a passing file lock).
+        this.dirtyScrollback.add(sid);
       }
     }
     if (enabled()) this.scrollback.retain(new Set(ids));
