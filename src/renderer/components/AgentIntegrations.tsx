@@ -74,8 +74,9 @@ export const AgentIntegrations: React.FC = () => {
             <button
               type="button"
               disabled={!s || (!s.connected && Boolean(s.blocked))}
+              title={s && !s.connected && s.blocked ? s.blocked : undefined}
               onClick={() => void start(agent, s?.connected ? 'uninstall' : 'install')}
-              style={buttonStyle}
+              style={!s || (!s.connected && s.blocked) ? disabledButtonStyle : buttonStyle}
             >
               {s?.connected ? 'Disconnect' : `Connect ${NAMES[agent]}`}
             </button>
@@ -155,3 +156,6 @@ const buttonStyle: React.CSSProperties = {
   flexShrink: 0,
   fontFamily: 'inherit',
 };
+
+/** A Connect that can't run (e.g. Codex has its own notify): it must look it, not just ignore clicks. */
+const disabledButtonStyle: React.CSSProperties = { ...buttonStyle, opacity: 0.45, cursor: 'not-allowed' };
