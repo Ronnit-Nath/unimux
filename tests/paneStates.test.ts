@@ -171,6 +171,30 @@ describe('B1: each source on its own', () => {
     expect(t.state()).toBe('idle');
   });
 
+  it('1. a running or waiting report ends with the command it described (agent not found by process)', () => {
+    // Git Bash + npm-installed claude: no process or command name, only the B2 hooks report.
+    t.tracker.shell(SID, { phase: 'running' });
+    t.tracker.report(SID, 'running');
+    t.advance(30_000);
+    // Ctrl+C quit mid-turn: no Stop hook, but the shell is back at its prompt.
+    t.tracker.shell(SID, { phase: 'prompt', finished: true, exitCode: 130 });
+    expect(t.state()).toBe('idle');
+  });
+
+  it('1. a report made by the finishing command itself stays (unimux status typed at the prompt)', () => {
+    t.tracker.shell(SID, { phase: 'running' });
+    t.advance(150);
+    t.tracker.report(SID, 'waiting', 'Check the build');
+    t.advance(100);
+    t.tracker.shell(SID, { phase: 'prompt', finished: true, exitCode: 0 });
+    expect(t.status()).toMatchObject({ state: 'waiting', message: 'Check the build' });
+    t.tracker.report(SID, 'error', 'Tests failed');
+    t.tracker.shell(SID, { phase: 'running' });
+    t.advance(30_000);
+    t.tracker.shell(SID, { phase: 'prompt', finished: true, exitCode: 0 });
+    expect(t.state()).toBe('error'); // done/error describe what happened; they don't go stale
+  });
+
   it('4. output quiet for about 2 s after a burst means maybe waiting', async () => {
     t.tracker.foreground(SID, 'claude');
     t.tracker.output(SID, 400);

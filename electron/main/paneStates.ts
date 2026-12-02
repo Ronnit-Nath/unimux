@@ -9,7 +9,8 @@ import type { ShellChange } from './shellIntegration';
  *
  * Sources, strongest first. Each leaves a "claim"; the strongest live claim decides:
  *   1. report  `unimux status|notify` from the pane. Lives until the next report, Enter in a
- *              waiting/idle pane, or the agent process exiting.
+ *              waiting/idle pane, the agent process exiting, or (running/waiting only) the
+ *              shell command it was made in finishing.
  *   2. notify  OSC 9/99/777 or BEL from an agent pane -> waiting. Cleared by Enter or by a
  *              later burst of output (the agent carried on).
  *   3. process an agent in front = running (the baseline). When it exits: exit code != 0 =
@@ -86,6 +87,11 @@ export interface PaneStateTrackerOptions {
   /** Agent program names (settings.agentProcessNames), for command names from the shell. */
   agentNames?: () => readonly string[];
 }
+
+/** Reported states that a finished command ends; done (idle) and error describe the outcome. */
+const STALE_AFTER_FINISH: ReadonlySet<PaneState> = new Set(['running', 'waiting']);
+/** A report this close to the command's finish may come from that command (`unimux status ...`). */
+const REPORT_GRACE_MS = 2000;
 
 /** Output that clears a notification claim: a real burst, a moment after the notification. */
 const NOTIFY_CLEAR_BYTES = 64;
@@ -183,6 +189,12 @@ export class PaneStateTracker extends EventEmitter {
     } else {
       rec.commandRunning = false;
       if (change.finished && rec.agentAlive) this.agentExited(rec, change.exitCode);
+      else if (change.finished && rec.report && STALE_AFTER_FINISH.has(rec.report.state)) {
+        // An agent found only by its reports (npm installs in Git Bash or cmd) quit without a
+        // final report, e.g. Ctrl+C mid-turn: the shell is back at its prompt, so "running" or
+        // "waiting" is over. A report from the last moment came from this command itself.
+        if (this.now() - rec.report.at > REPORT_GRACE_MS) rec.report = undefined;
+      }
     }
     this.update(surfaceId, rec);
   }
