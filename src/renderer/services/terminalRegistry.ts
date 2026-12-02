@@ -8,6 +8,7 @@ import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/short
 import { terminalFontFamily } from '@shared/typography';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 import type { WindowsPty } from '@shared/windowsPty';
+import { useMuxStore } from '../store/useMuxStore';
 
 interface TerminalEntry {
   surfaceId: string;
@@ -75,6 +76,9 @@ class TerminalRegistry {
     const hostEl = document.createElement('div');
     hostEl.className = 'terminal-host';
 
+    // From the latest snapshot even when App's effect hasn't run yet: a terminal fitted before
+    // it had the ConPTY option could lose lines on its first resize.
+    const windowsPty = this.windowsPty ?? useMuxStore.getState().snapshot?.windowsPty;
     const terminal = new Terminal({
       allowProposedApi: true,
       fontFamily: terminalFontFamily(settings),
@@ -83,7 +87,7 @@ class TerminalRegistry {
       cursorStyle: settings.cursorStyle,
       cursorBlink: settings.cursorBlink,
       scrollback: settings.scrollback,
-      ...(this.windowsPty ? { windowsPty: this.windowsPty } : {}),
+      ...(windowsPty ? { windowsPty } : {}),
       theme: theme.terminal,
       macOptionIsMeta: true,
       rightClickSelectsWord: true,
