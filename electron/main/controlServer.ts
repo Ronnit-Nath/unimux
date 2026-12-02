@@ -92,8 +92,9 @@ const APP_CALLER: CallerContext = { role: 'app' };
 
 /**
  * Commands a pane may run without the user's grant, and only about itself: report its
- * state and read its own screen. Everything else (typing into panes, layout changes,
- * reading other panes, browser control, global listings) needs the grant.
+ * state, read its own screen and type into itself (anything running there could do that
+ * anyway). Everything else (typing into or reading other panes, layout changes, browser
+ * control, global listings) needs the grant.
  */
 const SELF_COMMANDS = new Set([
   'ping',
@@ -106,6 +107,8 @@ const SELF_COMMANDS = new Set([
   'log',
   'clear-log',
   'read-screen',
+  'send',
+  'send-key',
 ]);
 const UNTARGETED_SELF_COMMANDS = new Set(['ping', 'identify']);
 
@@ -149,7 +152,7 @@ function forbidden(command: string): ControlCommandError {
   return new ControlCommandError(
     'forbidden',
     `This pane doesn't have permission to run "${command}" here. A pane can only report ` +
-      'about and read itself unless you choose "Allow Control of Other Panes" in its menu.',
+      'about, read and type into itself unless you choose "Allow Control of Other Panes" in its menu.',
   );
 }
 

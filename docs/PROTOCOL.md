@@ -107,9 +107,9 @@ The **app** credential can run every command. Requests from the app may name a c
 
 For a **pane** credential, the server always sets the caller ids from the token and overwrites any in `args`. Without the user's grant, a pane can only run these commands, and only about itself:
 
-`ping`, `identify` (without the focused-pane information), `notify`, `set-status`, `clear-status`, `set-progress`, `clear-progress`, `log`, `clear-log`, `read-screen`.
+`ping`, `identify` (without the focused-pane information), `notify`, `set-status`, `clear-status`, `set-progress`, `clear-progress`, `log`, `clear-log`, `read-screen`, `send`, `send-key`.
 
-If an explicit `--surface`, `--pane` or `--workspace` resolves to any other surface, the server answers `forbidden`. All other commands need the grant, including `send` and `send-key` (even to the pane itself), splits, closing, `tree`, the listings, notifications, and every `browser` and `open-url` command.
+If an explicit `--surface`, `--pane` or `--workspace` resolves to any other surface, the server answers `forbidden` (so `send --workspace W` is refused when W's focused pane isn't the caller). All other commands need the grant, including `send` and `send-key` to any other pane, splits, closing, `tree`, the listings, notifications, and every `browser` and `open-url` command.
 
 The user grants control per pane, from the terminal's context menu ("Allow control of other panes"). A granted pane shows an amber shield on its tab. The grant can be revoked the same way. Grants last for the current run only, and the renderer can't set them through `update-surface`.
 

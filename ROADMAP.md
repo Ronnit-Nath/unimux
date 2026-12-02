@@ -39,7 +39,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - **Versioned protocol.** JSON lines with a protocol version and a hello/handshake, documented in `docs/PROTOCOL.md`. Design it now so C1's host reuses it unchanged.
   - Pipe name `\\.\pipe\unimux-<user-hash>-<random>`, passed as `UNIMUX_SOCKET`. Remove the fixed `\\.\pipe\unimux` name.
   - Access control: random name + token + libuv's default pipe DACL (other non-admin users get read-only access, so they can't send requests). Unix socket: mode 0600 in a 0700 directory.
-  - **Per-pane tokens.** Each pane gets its own random token as `UNIMUX_TOKEN`; the server maps token → surface. By default a pane can only report about and read **itself**: `status`, `notify`, `progress`, `log`, its own `read-screen`.
+  - **Per-pane tokens.** Each pane gets its own random token as `UNIMUX_TOKEN`; the server maps token → surface. By default a pane can only report about, read and type into **itself**: `status`, `notify`, `progress`, `log`, its own `read-screen`, `send`/`send-key` to itself.
   - Controlling other panes (`send`, `send-key`, `read-screen` of another pane, splits, closing) or browser panes needs a **permission the user grants per pane**. It's shown clearly in the UI (badge on the pane, toggle in the pane menu) and can be revoked.
   - The Electron app and any external CLI use a separate app-level credential with full rights, never exposed to panes.
   - Rate- and size-limit messages; reject malformed JSON cleanly.

@@ -240,9 +240,9 @@ Targeting:
 
 Permissions:
   Inside a pane the CLI uses that pane's own token (UNIMUX_TOKEN). By default a pane can
-  only report about and read itself: notify, set-status, set-progress, log, read-screen,
-  identify, ping. Anything else (send, splits, closing, other panes, browser) needs
-  "Allow control of other panes" from the pane's menu in Unimux.
+  only report about, read and type into itself: notify, set-status, set-progress, log,
+  read-screen, send, send-key, identify, ping. Anything else (other panes, splits,
+  closing, browser) needs "Allow control of other panes" from the pane's menu in Unimux.
   Outside Unimux the CLI reads the app credential from the user-only control.json
   (UNIMUX_CONTROL_FILE overrides its location).
 `);

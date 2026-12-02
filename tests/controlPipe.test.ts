@@ -244,6 +244,23 @@ describe('A2: control pipe access control', () => {
     expect((await c.request('read-screen', { surface: t.agentSurfaceId })).ok).toBe(true);
   });
 
+  it('a pane token can type into its own pane without the grant', async () => {
+    const c = await connect();
+    await c.hello(t.agentToken);
+
+    const sent = await c.request('send', { text: 'echo hi', enter: true });
+    expect(sent.ok).toBe(true);
+    expect(sent.data.surfaceId).toBe(t.agentSurfaceId);
+    expect(t.pty.write).toHaveBeenLastCalledWith(t.agentSurfaceId, 'echo hi\r');
+
+    const key = await c.request('send-key', { surface: t.agentSurfaceId, key: 'ctrl-c' });
+    expect(key.ok).toBe(true);
+    expect(t.pty.write).toHaveBeenLastCalledWith(t.agentSurfaceId, '\x03');
+
+    // Every write went to the pane itself.
+    for (const call of t.pty.write.mock.calls) expect(call[0]).toBe(t.agentSurfaceId);
+  });
+
   it('a pane token cannot act on another pane without the grant', async () => {
     const c = await connect();
     await c.hello(t.agentToken);
@@ -253,7 +270,7 @@ describe('A2: control pipe access control', () => {
       ['send-key', { surface: t.otherSurfaceId, key: 'enter' }],
       ['read-screen', { surface: t.otherSurfaceId }],
       ['notify', { surface: t.otherSurfaceId, title: 'spoof' }],
-      ['send', { text: 'self-typing is control too' }],
+      ['send', { workspace: t.wsId, text: 'resolves to the focused pane, not itself' }],
       ['new-split', { direction: 'right' }],
       ['close-surface', { surface: t.otherSurfaceId }],
       ['tree', {}],
