@@ -191,14 +191,15 @@ export class HostCore extends EventEmitter {
     for (const t of this.timers.splice(0)) clearInterval(t);
     for (const fn of this.unwire.splice(0)) fn();
     this.processSnapshotter.dispose();
+    // Before anything is awaited: shells that exit from here on (ours below, or killed by the OS
+    // during a reboot) must not change the state that's being saved, e.g. cancel a resume offer.
+    this.pty.removeAllListeners();
     if (wasRunning) {
       await this.saveScrollback(true);
       this.mux.flushSave();
       this.server.stop();
       removeControlFile(this.controlFilePath, process.pid);
     }
-    // The shells' exits must not change (and re-save) the state that was just saved.
-    this.pty.removeAllListeners();
     this.pty.killAll();
     await new Promise<void>((resolve) => (this.lock ? this.lock.close(() => resolve()) : resolve()));
     this.lock = null;

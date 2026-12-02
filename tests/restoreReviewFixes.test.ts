@@ -84,3 +84,23 @@ describe('C2: the resume offer goes once the agent runs again', () => {
     expect(exitBarModel(surface)).toBeNull();
   });
 });
+
+describe('C2: shutdown keeps the resume offer', () => {
+  it('shells that exit while the host is saving (a reboot) do not cancel the offer', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { HostCore } = await import('../electron/host/hostCore');
+    const { SessionStore } = await import('../electron/main/sessionStore');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-c2s-'));
+    const core = new HostCore({ userDataDir: dir, projectRoot: path.resolve(__dirname, '..'), pollMetadata: false });
+    await core.start();
+    const sid = Object.values(core.mux.getSnapshot().surfaces).find((s) => s.type === 'terminal')!.id;
+    core.mux.setSurfaceAgent(sid, { state: 'running', source: 'process', since: 1, agentName: 'claude' });
+    const stopping = core.shutdown();
+    // Windows kills the shells while the host is still saving scrollback.
+    core.pty.emit('exit', sid, 1, 0);
+    await stopping;
+    expect(new SessionStore(dir).loadSession()!.surfaces[sid]).toMatchObject({ restoredAgent: { agentName: 'claude' } });
+  }, 30000);
+});
