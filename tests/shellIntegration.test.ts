@@ -153,8 +153,12 @@ describe('A4: injecting shell integration', () => {
   });
 });
 
-// Real shells: run a failing and a succeeding command and read the exit codes back.
+// Real shells: run a failing and a succeeding command and read the exit codes back. Every
+// shell must be installed: these never skip on Windows.
 const winProfiles = process.platform === 'win32' ? detectShellProfiles() : [];
+
+/** Text PowerShell prints for any error record, whatever the message language. */
+const POWERSHELL_ERROR = /FullyQualifiedErrorId|CategoryInfo|ParameterBindingException|\+ ~~~|At line:\d+ char:\d+/;
 
 describe.skipIf(process.platform !== 'win32')('A4: shell integration in real shells', () => {
   let pty: PtyManager | null = null;
@@ -163,7 +167,14 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
     pty = null;
   });
 
-  async function exitCodesFrom(profileId: string, commands: string[]): Promise<number[]> {
+  interface ShellRun {
+    codes: number[];
+    marks: string[];
+    output: string;
+  }
+
+  async function runShell(profileId: string, commands: string[]): Promise<ShellRun> {
+    expect(winProfiles.map((p) => p.id), `${profileId} must be installed`).toContain(profileId);
     pty = new PtyManager();
     pty.configure({
       socketPath: 'unused',
@@ -172,49 +183,57 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
       defaultShellId: profileId,
       shellIntegration: { enabled: true, scriptsDir },
     });
-    const codes: number[] = [];
-    let prompts = 0;
+    const run: ShellRun = { codes: [], marks: [], output: '' };
+    pty.on('data', (_sid: string, data: string) => {
+      run.output += data;
+    });
     pty.on('osc', (_sid: string, _ws: string, e: OscEvent) => {
-      if (e.type === 'shell' && e.mark === 'prompt-start') prompts++;
+      if (e.type === 'shell' && e.mark) run.marks.push(e.mark);
     });
     pty.on('shell', (_sid: string, change: { finished?: boolean; exitCode?: number }) => {
-      if (change.finished && change.exitCode !== undefined) codes.push(change.exitCode);
+      if (change.finished && change.exitCode !== undefined) run.codes.push(change.exitCode);
     });
-    pty.spawn({ surfaceId: 's1', workspaceId: 'w', paneId: 'p', cols: 100, rows: 30, shellProfileId: profileId });
+    pty.spawn({ surfaceId: 's1', workspaceId: 'w', paneId: 'p', cols: 120, rows: 30, shellProfileId: profileId });
 
     const waitFor = async (cond: () => boolean, ms: number) => {
       const end = Date.now() + ms;
       while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
     };
-    await waitFor(() => prompts >= 1, 15000);
+    await waitFor(() => run.marks.includes('prompt-start'), 15000);
     for (const cmd of commands) {
-      const before = codes.length;
+      const before = run.codes.length;
       pty.write('s1', `${cmd}\r`);
-      await waitFor(() => codes.length > before, 10000);
+      await waitFor(() => run.codes.length > before, 10000);
     }
-    return codes;
+    return run;
   }
 
-  it.skipIf(!winProfiles.some((p) => p.id === 'powershell'))(
-    'Windows PowerShell reports real exit codes',
-    async () => {
-      expect(await exitCodesFrom('powershell', ['cmd /c exit 3', 'cmd /c exit 0'])).toEqual([3, 0]);
-    },
-    40000,
-  );
+  const powershells: Array<[string, string]> = [
+    ['powershell', 'Windows PowerShell 5.1'],
+    ['pwsh', 'PowerShell 7'],
+  ];
 
-  it.skipIf(!winProfiles.some((p) => p.id === 'pwsh'))(
-    'PowerShell 7 reports real exit codes',
-    async () => {
-      expect(await exitCodesFrom('pwsh', ['cmd /c exit 5', 'Write-Output ok'])).toEqual([5, 0]);
-    },
-    40000,
-  );
+  for (const [id, name] of powershells) {
+    it(
+      `${name}: starts without printing errors, emits every marker and reports real exit codes`,
+      async () => {
+        const run = await runShell(id, ['cmd /c exit 3', 'Write-Output ok']);
+        expect(run.output).not.toMatch(POWERSHELL_ERROR);
+        expect(run.output).not.toContain('PSReadLine');
+        expect(run.marks).toContain('prompt-start');
+        expect(run.marks).toContain('prompt-end');
+        // Command start comes from the PSReadLine hook; it must work on every PSReadLine version.
+        expect(run.marks.filter((m) => m === 'command-start')).toHaveLength(2);
+        expect(run.codes).toEqual([3, 0]);
+      },
+      40000,
+    );
+  }
 
-  it.skipIf(!winProfiles.some((p) => p.id === 'git-bash'))(
+  it(
     'Git Bash reports real exit codes',
     async () => {
-      expect(await exitCodesFrom('git-bash', ['(exit 4)', 'true'])).toEqual([4, 0]);
+      expect((await runShell('git-bash', ['(exit 4)', 'true'])).codes).toEqual([4, 0]);
     },
     40000,
   );

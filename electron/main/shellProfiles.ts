@@ -2,12 +2,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ShellProfile } from '../../src/shared/types';
 
+/**
+ * Like fs.existsSync, but also true for Windows App Execution Aliases (how Microsoft Store
+ * apps such as PowerShell 7 appear in %LOCALAPPDATA%\Microsoft\WindowsApps): Node can't
+ * stat those reparse points, yet CreateProcess (and so node-pty) runs them fine.
+ */
+export function executableExists(file: string): boolean {
+  if (fs.existsSync(file)) return true;
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function commandExistsInPath(exeName: string): string | null {
   const pathEnv = process.env.PATH ?? '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidate = path.join(dir, exeName);
-    if (fs.existsSync(candidate)) {
+    if (executableExists(candidate)) {
       return candidate;
     }
   }
@@ -23,7 +38,11 @@ export function detectShellProfiles(): ShellProfile[] {
       [
         'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
         'C:\\Program Files\\PowerShell\\7-preview\\pwsh.exe',
-      ].find((p) => fs.existsSync(p));
+        // Microsoft Store install (an App Execution Alias, often not on PATH for services)
+        ...(process.env.LOCALAPPDATA
+          ? [path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe')]
+          : []),
+      ].find((p) => executableExists(p));
 
     if (pwsh) {
       profiles.push({
