@@ -45,7 +45,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Rate- and size-limit messages; reject malformed JSON cleanly.
   - Tests: no token, wrong token and oversized message are rejected; **a process without the token can't send commands**; the correct token works; a pane token can't act on another pane without the grant, and can after it.
 
-- [ ] **A3. Electron hardening**
+- [x] **A3. Electron hardening**
   - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. Typed preload API only. Validate IPC arguments and the sender frame.
   - `<webview>` in its own partition (`persist:browser`) with no access to app APIs, locked via `will-attach-webview`. Block `file://` and internal URLs. Deny permission requests (camera, mic, etc.) by default, with a prompt.
   - `setWindowOpenHandler`: external links open in the system browser. `will-navigate`: block navigation of app windows.

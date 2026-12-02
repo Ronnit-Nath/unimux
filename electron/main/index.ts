@@ -2,12 +2,17 @@ import path from 'node:path';
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   Notification,
+  session,
   shell,
   webContents,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
 } from 'electron';
+import { isAllowedBrowserUrl } from '../../src/shared/urlPolicy';
 import { collectSurfaceIds } from '../../src/shared/splitTree';
 import type {
   AppSettings,
@@ -23,6 +28,18 @@ import { ControlServer, createControlSocketPath } from './controlServer';
 import { MuxStateManager, sanitizeRendererSurfacePatch } from './muxState';
 import type { OscEvent } from './oscParser';
 import { PtyManager } from './ptyManager';
+import {
+  BROWSER_PARTITION,
+  decidePermission,
+  hardenWebviewAttach,
+  isSafeExternalUrl,
+  isTrustedIpcSender,
+  mainWindowWebPreferences,
+  resolveRendererTarget,
+  validateIpcArgs,
+  type IpcSenderInfo,
+  type RendererTarget,
+} from './security';
 import { SessionStore } from './sessionStore';
 import { ShortcutRouter } from './shortcutRouter';
 import { appMenuTemplate } from './appMenu';
@@ -34,6 +51,7 @@ let muxState: MuxStateManager | null = null;
 let controlServer: ControlServer | null = null;
 let metadataTimer: NodeJS.Timeout | null = null;
 let controlFilePath: string | null = null;
+let rendererTarget: RendererTarget | null = null;
 
 const ptyManager = new PtyManager();
 const shortcutRouter = new ShortcutRouter();
@@ -104,8 +122,17 @@ function handleShortcutInput(event: Electron.Event, input: Electron.Input): void
   }
 }
 
+function openExternalIfSafe(url: string): void {
+  if (isSafeExternalUrl(url)) void shell.openExternal(url);
+}
+
 function createWindow(): void {
   const isMac = process.platform === 'darwin';
+  rendererTarget = resolveRendererTarget({
+    isPackaged: app.isPackaged,
+    devServerUrl: process.env.VITE_DEV_SERVER_URL,
+    indexHtml: path.join(resolveProjectRoot(), 'dist', 'index.html'),
+  });
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -115,13 +142,7 @@ function createWindow(): void {
     frame: false,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     show: false,
-    webPreferences: {
-      preload: path.join(__dirname, '..', 'preload', 'index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: true,
-      spellcheck: false,
-    },
+    webPreferences: mainWindowWebPreferences(path.join(__dirname, '..', 'preload', 'index.js')),
   });
 
   mainWindow.once('ready-to-show', () => {
@@ -135,81 +156,204 @@ function createWindow(): void {
   // A renderer reload must never leave shortcuts switched off by an unfinished key recording.
   mainWindow.webContents.on('did-finish-load', () => shortcutRouter.setRecording(false));
 
-  // Open external target=_blank links safely
+  // The app page never navigates (dropped files, injected links, ...).
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  // Every <webview> is checked and locked down before it attaches (see hardenWebviewAttach).
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    if (!hardenWebviewAttach(webPreferences as Record<string, unknown>, params)) event.preventDefault();
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      shell.openExternal(url);
-    }
+    openExternalIfSafe(url);
     return { action: 'deny' };
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devServerUrl) {
-    void mainWindow.loadURL(devServerUrl);
+  if (rendererTarget.kind === 'url') {
+    void mainWindow.loadURL(rendererTarget.url);
   } else {
-    void mainWindow.loadFile(path.join(resolveProjectRoot(), 'dist', 'index.html'));
+    void mainWindow.loadFile(rendererTarget.path);
   }
 }
 
-function registerIpcHandlers(): void {
-  ipcMain.handle('mux:get-state', () => muxState!.getSnapshot());
+const PERMISSION_LABELS: Record<string, string> = {
+  media: 'your camera or microphone',
+  geolocation: 'your location',
+  notifications: 'desktop notifications',
+  midi: 'MIDI devices',
+  midiSysex: 'MIDI devices',
+  'display-capture': 'screen capture',
+  pointerLock: 'mouse lock',
+  'idle-detection': 'idle detection',
+  'window-management': 'window management',
+  'clipboard-read': 'your clipboard',
+};
 
-  ipcMain.handle('pty:spawn', (_e, opts: PtySpawnOptions) => {
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+}
+
+async function askBrowserPermission(origin: string, permission: string): Promise<{ allow: boolean; remember: boolean }> {
+  if (!mainWindow || mainWindow.isDestroyed()) return { allow: false, remember: false };
+  const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    title: 'Permission request',
+    message: `${origin} wants to use ${PERMISSION_LABELS[permission] ?? permission}.`,
+    detail: 'This request comes from a browser pane. Deny it unless you trust this site.',
+    buttons: ['Deny', 'Allow'],
+    defaultId: 0,
+    cancelId: 0,
+    checkboxLabel: 'Remember for this session',
+    noLink: true,
+  });
+  return { allow: response === 1, remember: checkboxChecked };
+}
+
+/** Default-deny permissions for the app and for browser panes (see decidePermission). */
+function installSessionPolicies(): void {
+  const appSession = session.defaultSession;
+  appSession.setPermissionRequestHandler((_wc, permission, callback) =>
+    callback(decidePermission(permission, 'app') === 'allow'),
+  );
+  appSession.setPermissionCheckHandler((_wc, permission) => decidePermission(permission, 'app') === 'allow');
+
+  const browserSession = session.fromPartition(BROWSER_PARTITION);
+  const remembered = new Map<string, boolean>();
+  browserSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const decision = decidePermission(permission, 'browser');
+    if (decision !== 'ask') {
+      callback(decision === 'allow');
+      return;
+    }
+    const origin = originOf(details.requestingUrl || wc.getURL());
+    const key = `${origin}|${permission}`;
+    const known = remembered.get(key);
+    if (known !== undefined) {
+      callback(known);
+      return;
+    }
+    void askBrowserPermission(origin, permission).then(({ allow, remember }) => {
+      if (remember) remembered.set(key, allow);
+      callback(allow);
+    });
+  });
+  browserSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (decidePermission(permission, 'browser') === 'allow') return true;
+    return remembered.get(`${originOf(requestingOrigin)}|${permission}`) === true;
+  });
+  browserSession.setDevicePermissionHandler(() => false);
+  // Browser panes can't read local files, whatever URL reaches them.
+  try {
+    browserSession.protocol.handle('file', () => new Response('Blocked by Unimux', { status: 403 }));
+  } catch {
+    // navigation guards still refuse file: URLs
+  }
+}
+
+async function confirmBrowserEval(script: string): Promise<'deny' | 'once' | 'session'> {
+  if (!mainWindow || mainWindow.isDestroyed()) return 'deny';
+  const shown = script.length > 4000 ? `${script.slice(0, 4000)}\n…` : script;
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Run script in browser pane?',
+    message: 'A program wants to run JavaScript in a browser pane (unimux browser eval).',
+    detail: shown || '(empty script)',
+    buttons: ['Deny', 'Run Once', 'Allow for This Session'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 2 ? 'session' : response === 1 ? 'once' : 'deny';
+}
+
+function ipcSenderInfo(event: IpcMainEvent | IpcMainInvokeEvent): IpcSenderInfo | null {
+  const frame = event.senderFrame;
+  if (!frame || !mainWindow || mainWindow.isDestroyed()) return null;
+  return { isMainWindow: event.sender === mainWindow.webContents, isMainFrame: frame.parent === null, url: frame.url };
+}
+
+/** Every IPC call must come from the app page in the main window, with valid arguments. */
+function acceptIpc(channel: string, event: IpcMainEvent | IpcMainInvokeEvent, args: unknown[]): boolean {
+  return (
+    rendererTarget !== null &&
+    isTrustedIpcSender(ipcSenderInfo(event), rendererTarget) &&
+    validateIpcArgs(channel, args)
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type IpcFn = (...args: any[]) => unknown;
+
+function ipcHandle(channel: string, fn: IpcFn): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    if (!acceptIpc(channel, event, args)) throw new Error(`Rejected IPC call: ${channel}`);
+    return fn(...args);
+  });
+}
+
+function ipcOn(channel: string, fn: IpcFn): void {
+  ipcMain.on(channel, (event, ...args: unknown[]) => {
+    if (acceptIpc(channel, event, args)) fn(...args);
+  });
+}
+
+function registerIpcHandlers(): void {
+  ipcHandle('mux:get-state', () => muxState!.getSnapshot());
+
+  ipcHandle('pty:spawn', (opts: PtySpawnOptions) => {
     const info = ptyManager.spawn(opts);
     const history = ptyManager.getRawHistory(opts.surfaceId);
     return { ...info, history };
   });
 
-  ipcMain.on('pty:write', (_e, surfaceId: string, data: string) => {
+  ipcOn('pty:write', (surfaceId: string, data: string) => {
     ptyManager.write(surfaceId, data);
   });
 
-  ipcMain.on('pty:resize', (_e, surfaceId: string, cols: number, rows: number) => {
+  ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
     ptyManager.resize(surfaceId, cols, rows);
   });
 
-  ipcMain.on('pty:kill', (_e, surfaceId: string) => {
+  ipcOn('pty:kill', (surfaceId: string) => {
     ptyManager.kill(surfaceId);
   });
 
-  ipcMain.handle('mux:create-workspace', (_e, opts) => {
+  ipcHandle('mux:create-workspace', (opts) => {
     muxState!.createWorkspace(opts);
   });
 
-  ipcMain.handle('mux:select-workspace', (_e, workspaceId: string) => {
+  ipcHandle('mux:select-workspace', (workspaceId: string) => {
     muxState!.selectWorkspace(workspaceId);
   });
 
-  ipcMain.handle('mux:select-workspace-index', (_e, index: number) => {
+  ipcHandle('mux:select-workspace-index', (index: number) => {
     muxState!.selectWorkspaceByIndex(index);
   });
 
-  ipcMain.handle('mux:cycle-workspace', (_e, step: 1 | -1) => {
+  ipcHandle('mux:cycle-workspace', (step: 1 | -1) => {
     muxState!.cycleWorkspace(step);
   });
 
-  ipcMain.handle('mux:reorder-workspaces', (_e, fromIndex: number, toIndex: number) => {
+  ipcHandle('mux:reorder-workspaces', (fromIndex: number, toIndex: number) => {
     muxState!.reorderWorkspaces(fromIndex, toIndex);
   });
 
-  ipcMain.handle('mux:rename-workspace', (_e, workspaceId: string, title: string) => {
+  ipcHandle('mux:rename-workspace', (workspaceId: string, title: string) => {
     muxState!.renameWorkspace(workspaceId, title);
   });
 
-  ipcMain.handle('mux:set-workspace-color', (_e, workspaceId: string, color: string) => {
+  ipcHandle('mux:set-workspace-color', (workspaceId: string, color: string) => {
     muxState!.setWorkspaceColor(workspaceId, color);
   });
 
-  ipcMain.handle('mux:close-workspace', (_e, workspaceId: string) => {
+  ipcHandle('mux:close-workspace', (workspaceId: string) => {
     const removed = muxState!.closeWorkspace(workspaceId);
     for (const sid of removed) ptyManager.kill(sid);
   });
 
-  ipcMain.handle(
-    'mux:split-pane',
-    (
-      _e,
-      opts: {
+  ipcHandle('mux:split-pane', (opts: {
         workspaceId?: string;
         paneId?: string;
         orientation: SplitOrientation;
@@ -222,11 +366,7 @@ function registerIpcHandlers(): void {
     },
   );
 
-  ipcMain.handle(
-    'mux:create-surface',
-    (
-      _e,
-      opts: {
+  ipcHandle('mux:create-surface', (opts: {
         workspaceId?: string;
         paneId?: string;
         surfaceType?: 'terminal' | 'browser';
@@ -238,79 +378,79 @@ function registerIpcHandlers(): void {
     },
   );
 
-  ipcMain.handle('mux:focus-pane', (_e, workspaceId: string, paneId: string) => {
+  ipcHandle('mux:focus-pane', (workspaceId: string, paneId: string) => {
     muxState!.focusPane(workspaceId, paneId);
   });
 
-  ipcMain.handle('mux:focus-direction', (_e, direction: FocusDirection) => {
+  ipcHandle('mux:focus-direction', (direction: FocusDirection) => {
     muxState!.focusDirection(direction);
   });
 
-  ipcMain.handle('mux:cycle-focus', (_e, step: 1 | -1) => {
+  ipcHandle('mux:cycle-focus', (step: 1 | -1) => {
     muxState!.cycleFocus(step);
   });
 
-  ipcMain.handle('mux:select-surface', (_e, surfaceId: string) => {
+  ipcHandle('mux:select-surface', (surfaceId: string) => {
     muxState!.selectSurface(surfaceId);
   });
 
-  ipcMain.handle('mux:cycle-surface', (_e, step: 1 | -1) => {
+  ipcHandle('mux:cycle-surface', (step: 1 | -1) => {
     muxState!.cycleSurfaceInFocusedPane(step);
   });
 
-  ipcMain.handle('mux:close-surface', (_e, surfaceId: string) => {
+  ipcHandle('mux:close-surface', (surfaceId: string) => {
     muxState!.closeSurface(surfaceId);
     ptyManager.kill(surfaceId);
   });
 
-  ipcMain.handle('mux:close-pane', (_e, workspaceId: string, paneId: string) => {
+  ipcHandle('mux:close-pane', (workspaceId: string, paneId: string) => {
     const removed = muxState!.closePane(workspaceId, paneId);
     for (const sid of removed) ptyManager.kill(sid);
   });
 
-  ipcMain.handle('mux:set-split-ratio', (_e, workspaceId: string, splitId: string, ratio: number) => {
+  ipcHandle('mux:set-split-ratio', (workspaceId: string, splitId: string, ratio: number) => {
     muxState!.setSplitRatio(workspaceId, splitId, ratio);
   });
 
-  ipcMain.handle('mux:equalize-splits', (_e, workspaceId?: string) => {
+  ipcHandle('mux:equalize-splits', (workspaceId?: string) => {
     muxState!.equalizeWorkspaceSplits(workspaceId);
   });
 
-  ipcMain.handle('mux:toggle-zoom', (_e, workspaceId?: string, paneId?: string) => {
+  ipcHandle('mux:toggle-zoom', (workspaceId?: string, paneId?: string) => {
     muxState!.toggleZoomPane(workspaceId, paneId);
   });
 
-  ipcMain.handle('mux:swap-panes', (_e, workspaceId: string, paneAId: string, paneBId: string) => {
+  ipcHandle('mux:swap-panes', (workspaceId: string, paneAId: string, paneBId: string) => {
     muxState!.swapPanes(workspaceId, paneAId, paneBId);
   });
 
-  ipcMain.handle('mux:update-surface', (_e, surfaceId: string, patch: unknown) => {
+  ipcHandle('mux:update-surface', (surfaceId: string, patch: unknown) => {
     // Browser navigation state only; grants and other fields can't be set this way.
     muxState!.updateSurface(surfaceId, sanitizeRendererSurfacePatch(patch));
   });
 
-  ipcMain.handle('mux:set-control-grant', (_e, surfaceId: unknown, granted: unknown) => {
+  ipcHandle('mux:set-control-grant', (surfaceId: unknown, granted: unknown) => {
     if (typeof surfaceId !== 'string' || typeof granted !== 'boolean') return;
     muxState!.setSurfaceControlGrant(surfaceId, granted);
   });
 
-  ipcMain.handle('mux:rename-surface', (_e, surfaceId: string, title: string) => {
+  ipcHandle('mux:rename-surface', (surfaceId: string, title: string) => {
     muxState!.renameSurface(surfaceId, title);
   });
 
-  ipcMain.handle('mux:mark-read', (_e, workspaceId: string) => {
+  ipcHandle('mux:mark-read', (workspaceId: string) => {
     muxState!.markWorkspaceRead(workspaceId);
   });
 
-  ipcMain.handle('mux:clear-notifications', (_e, workspaceId?: string) => {
+  ipcHandle('mux:clear-notifications', (workspaceId?: string) => {
     muxState!.clearAllNotifications(workspaceId);
   });
 
-  ipcMain.handle('mux:jump-unread', () => {
+  ipcHandle('mux:jump-unread', () => {
     muxState!.jumpToLatestUnread();
   });
 
-  ipcMain.handle('mux:test-notify', () => {
+  ipcHandle('mux:test-notify', () => {
     const item = muxState!.addNotification({
       title: 'Unimux Notification Test',
       body: 'Workspace alerts, unread rings, and desktop notifications are working.',
@@ -321,18 +461,18 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle('mux:update-settings', (_e, patch: Partial<AppSettings>) => {
+  ipcHandle('mux:update-settings', (patch: Partial<AppSettings>) => {
     const updated = muxState!.updateSettings(patch);
     ptyManager.setDefaultShellId(updated.defaultShellId);
     shortcutRouter.setOverrides(updated.shortcuts);
     return updated;
   });
 
-  ipcMain.on('shortcuts:set-recording', (_e, recording: unknown) => {
+  ipcOn('shortcuts:set-recording', (recording: unknown) => {
     shortcutRouter.setRecording(recording === true);
   });
 
-  ipcMain.on('browser:bridge-response', (_e, resp: BrowserBridgeResponse) => {
+  ipcOn('browser:bridge-response', (resp: BrowserBridgeResponse) => {
     const pending = pendingBrowserRequests.get(resp.requestId);
     if (pending) {
       clearTimeout(pending.timer);
@@ -341,22 +481,21 @@ function registerIpcHandlers(): void {
     }
   });
 
-  ipcMain.on('win:minimize', () => mainWindow?.minimize());
-  ipcMain.on('win:maximize-toggle', () => {
+  ipcOn('win:minimize', () => mainWindow?.minimize());
+  ipcOn('win:maximize-toggle', () => {
     if (!mainWindow) return;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
   });
-  ipcMain.on('win:close', () => mainWindow?.close());
-  ipcMain.handle('win:is-maximized', () => mainWindow?.isMaximized() ?? false);
-  ipcMain.on('sys:open-external', (_e, url: string) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      void shell.openExternal(url);
-    }
+  ipcOn('win:close', () => mainWindow?.close());
+  ipcHandle('win:is-maximized', () => mainWindow?.isMaximized() ?? false);
+  ipcOn('sys:open-external', (url: string) => {
+    if (isSafeExternalUrl(url)) void shell.openExternal(url);
   });
-  ipcMain.on('sys:webview-devtools', (_e, wcId: number) => {
+  ipcOn('sys:webview-devtools', (wcId: number) => {
     const wc = webContents.fromId(wcId);
-    if (wc) {
+    // Only browser panes, never the app window itself.
+    if (wc && wc.getType() === 'webview') {
       if (wc.isDevToolsOpened()) wc.closeDevTools();
       else wc.openDevTools({ mode: 'bottom' });
     }
@@ -434,18 +573,29 @@ function startMetadataPolling(): void {
 }
 
 app.on('web-contents-created', (_e, contents) => {
+  // No window ever opens inside the app; http(s) links go to the system browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    openExternalIfSafe(url);
+    return { action: 'deny' };
+  });
   if (contents.getType() === 'webview') {
     contents.on('before-input-event', handleShortcutInput);
-    contents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        void shell.openExternal(url);
-      }
-      return { action: 'deny' };
+    // Browser panes only ever show web pages.
+    contents.on('will-navigate', (event, url) => {
+      if (!isAllowedBrowserUrl(url)) event.preventDefault();
+    });
+    contents.on('will-redirect', (event, url) => {
+      if (!isAllowedBrowserUrl(url)) event.preventDefault();
+    });
+    // Also catches loadURL() from the embedder, which skips will-navigate.
+    contents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !isAllowedBrowserUrl(details.url)) contents.stop();
     });
   }
 });
 
 app.whenReady().then(async () => {
+  installSessionPolicies();
   const menuTemplate = appMenuTemplate(process.platform);
   Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null);
 
@@ -468,6 +618,7 @@ app.whenReady().then(async () => {
       }
     },
     onBrowserBridge: forwardBrowserBridge,
+    onConfirmBrowserEval: confirmBrowserEval,
   }, { auth: controlAuth, socketPath });
 
   ptyManager.configure({

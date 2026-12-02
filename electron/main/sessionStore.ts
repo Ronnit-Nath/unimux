@@ -141,6 +141,41 @@ function isValidLayoutNode(node: LayoutNode, surfaces: Record<string, Surface>):
   return false;
 }
 
+const NUMBER_LIMITS: Partial<Record<keyof AppSettings, [number, number]>> = {
+  fontSize: [9, 28],
+  lineHeight: [1.0, 2.2],
+  scrollback: [500, 100000],
+  sidebarWidth: [180, 520],
+};
+const ENUM_SETTINGS: Partial<Record<keyof AppSettings, readonly string[]>> = {
+  cursorStyle: ['block', 'underline', 'bar'],
+};
+
+/**
+ * Keeps only known settings with the right type (enums checked, numbers clamped) from an
+ * untrusted patch, e.g. one sent by the renderer.
+ */
+export function sanitizeSettingsPatch(patch: unknown): Partial<AppSettings> {
+  const out: Record<string, unknown> = {};
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return out;
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (!(key in DEFAULT_SETTINGS)) continue;
+    const k = key as keyof AppSettings;
+    if (k === 'shortcuts') {
+      out.shortcuts = sanitizeShortcutOverrides(value);
+      continue;
+    }
+    const expected = typeof DEFAULT_SETTINGS[k];
+    if (typeof value !== expected) continue;
+    if (typeof value === 'string' && value.length > 1000) continue;
+    const allowed = ENUM_SETTINGS[k];
+    if (allowed && !allowed.includes(value as string)) continue;
+    const limits = NUMBER_LIMITS[k];
+    out[k] = limits ? clampNumber(value, limits[0], limits[1], DEFAULT_SETTINGS[k] as number) : value;
+  }
+  return out as Partial<AppSettings>;
+}
+
 function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.min(max, Math.max(min, val));

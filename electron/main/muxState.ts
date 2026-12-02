@@ -19,7 +19,6 @@ import {
   swapPanesInTree,
   updateSplitRatio,
 } from '../../src/shared/splitTree';
-import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS, WORKSPACE_COLORS } from '../../src/shared/themes';
 import type {
   AppSettings,
@@ -35,7 +34,7 @@ import type {
   Workspace,
   WorkspaceMetadata,
 } from '../../src/shared/types';
-import { SessionStore } from './sessionStore';
+import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
 
 export class MuxStateManager extends EventEmitter {
   private workspaces: Workspace[] = [];
@@ -175,10 +174,7 @@ export class MuxStateManager extends EventEmitter {
   }
 
   updateSettings(patch: Partial<AppSettings>): AppSettings {
-    this.settings = { ...this.settings, ...patch };
-    if ('shortcuts' in patch) {
-      this.settings.shortcuts = sanitizeShortcutOverrides(patch.shortcuts);
-    }
+    this.settings = { ...this.settings, ...sanitizeSettingsPatch(patch) };
     this.store.saveSettings(this.settings);
     this.emit('changed', this.getSnapshot());
     return this.settings;

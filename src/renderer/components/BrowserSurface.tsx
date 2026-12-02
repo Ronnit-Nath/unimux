@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BrowserSurface as BrowserSurfaceModel } from '@shared/types';
+import { BROWSER_PARTITION, isAllowedBrowserUrl, normalizeUrl } from '@shared/urlPolicy';
 import { browserBridge } from '@renderer/services/browserBridge';
 import type { WebviewElement } from '@renderer/types';
 
@@ -17,19 +18,6 @@ interface Props {
   workspaceId: string;
   paneId: string;
   isVisible: boolean;
-}
-
-function normalizeAddress(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return 'https://example.com';
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)) return trimmed;
-  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(trimmed)) {
-    return `http://${trimmed}`;
-  }
-  if (/^[^\s]+\.[^\s]{2,}/.test(trimmed)) {
-    return `https://${trimmed}`;
-  }
-  return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
 }
 
 export const BrowserSurfaceView: React.FC<Props> = ({
@@ -43,6 +31,7 @@ export const BrowserSurfaceView: React.FC<Props> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
+  const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setAddress(surface.url);
@@ -103,8 +92,14 @@ export const BrowserSurfaceView: React.FC<Props> = ({
   }, [surface.id]);
 
   const navigateTo = (raw: string) => {
-    const target = normalizeAddress(raw);
+    const target = normalizeUrl(raw);
     setAddress(target);
+    if (!isAllowedBrowserUrl(target)) {
+      // Main refuses these too; say why instead of silently doing nothing.
+      setBlockedUrl(target);
+      return;
+    }
+    setBlockedUrl(null);
     const el = webviewRef.current;
     if (el) {
       void el.loadURL(target);
@@ -235,10 +230,32 @@ export const BrowserSurfaceView: React.FC<Props> = ({
           ref={(node) => {
             webviewRef.current = node as WebviewElement | null;
           }}
-          src={surface.url}
+          src={isAllowedBrowserUrl(surface.url) ? surface.url : 'about:blank'}
+          partition={BROWSER_PARTITION}
           style={{ width: '100%', height: '100%', display: 'inline-flex' }}
+          // Popups never open: main's window-open handler denies them and sends http(s) links
+          // to the system browser. Without this attribute target=_blank links would do nothing.
           allowpopups={'true' as unknown as boolean}
         />
+        {blockedUrl && (
+          <div
+            role="alert"
+            style={{
+              position: 'absolute',
+              top: 8,
+              left: 8,
+              right: 8,
+              padding: '8px 10px',
+              borderRadius: 6,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--danger)',
+              color: 'var(--text-primary)',
+              fontSize: 12,
+            }}
+          >
+            Browser panes only open web pages (http or https). Blocked: <code>{blockedUrl}</code>
+          </div>
+        )}
       </div>
     </div>
   );

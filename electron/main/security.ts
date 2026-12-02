@@ -1,0 +1,284 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { WebPreferences } from 'electron';
+import { BROWSER_PARTITION, isAllowedBrowserUrl } from '../../src/shared/urlPolicy';
+
+/**
+ * Pure security policy for the Electron main process (A3). index.ts applies these; keeping
+ * them free of Electron runtime calls makes them unit-testable. See docs/SECURITY.md.
+ */
+
+export { BROWSER_PARTITION };
+
+export function mainWindowWebPreferences(preload: string): WebPreferences {
+  return {
+    preload,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    sandbox: true,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    experimentalFeatures: false,
+    navigateOnDragDrop: false,
+    webviewTag: true,
+    spellcheck: false,
+  };
+}
+
+export type RendererTarget = { kind: 'file'; path: string } | { kind: 'url'; url: string };
+
+const LOCAL_DEV_URL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i;
+
+/** Packaged builds always load the bundled page; a dev server URL must be local. */
+export function resolveRendererTarget(opts: {
+  isPackaged: boolean;
+  devServerUrl?: string;
+  indexHtml: string;
+}): RendererTarget {
+  if (!opts.isPackaged && opts.devServerUrl && LOCAL_DEV_URL.test(opts.devServerUrl)) {
+    return { kind: 'url', url: opts.devServerUrl };
+  }
+  return { kind: 'file', path: opts.indexHtml };
+}
+
+function samePath(a: string, b: string): boolean {
+  const na = path.resolve(a);
+  const nb = path.resolve(b);
+  return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+/** Is `url` the app's own page (ignoring hash and query)? */
+export function isAppUrl(url: string, target: RendererTarget): boolean {
+  try {
+    const u = new URL(url);
+    if (target.kind === 'url') return u.origin === new URL(target.url).origin;
+    if (u.protocol !== 'file:') return false;
+    u.hash = '';
+    u.search = '';
+    let filePath: string;
+    try {
+      filePath = fileURLToPath(u);
+    } catch {
+      // fileURLToPath rejects drive-letter URLs on non-Windows hosts; decode by hand.
+      filePath = decodeURIComponent(u.pathname).replace(/^\/([A-Za-z]:)/, '$1');
+    }
+    return samePath(filePath, target.path);
+  } catch {
+    return false;
+  }
+}
+
+export interface IpcSenderInfo {
+  isMainWindow: boolean;
+  isMainFrame: boolean;
+  url: string;
+}
+
+/** IPC is accepted only from the main frame of the main window showing the app page. */
+export function isTrustedIpcSender(sender: IpcSenderInfo | null, target: RendererTarget): boolean {
+  return Boolean(sender && sender.isMainWindow && sender.isMainFrame && isAppUrl(sender.url, target));
+}
+
+/**
+ * Applied in `will-attach-webview`: strip any preload, force isolation and the browser
+ * partition. Returns false when the webview must not attach at all.
+ */
+export function hardenWebviewAttach(
+  prefs: Record<string, unknown>,
+  params: Record<string, string | undefined>,
+): boolean {
+  delete prefs.preload;
+  delete prefs.preloadURL;
+  prefs.nodeIntegration = false;
+  prefs.nodeIntegrationInSubFrames = false;
+  prefs.contextIsolation = true;
+  prefs.sandbox = true;
+  prefs.webSecurity = true;
+  prefs.allowRunningInsecureContent = false;
+  prefs.experimentalFeatures = false;
+  prefs.webviewTag = false;
+  prefs.partition = BROWSER_PARTITION;
+  if (params.partition !== BROWSER_PARTITION) return false;
+  return isAllowedBrowserUrl(params.src ?? '');
+}
+
+export type PermissionDecision = 'allow' | 'deny' | 'ask';
+
+const APP_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write']);
+const BROWSER_ALLOWED = new Set(['clipboard-sanitized-write', 'fullscreen']);
+const BROWSER_ASK = new Set([
+  'media',
+  'geolocation',
+  'notifications',
+  'midi',
+  'midiSysex',
+  'display-capture',
+  'pointerLock',
+  'idle-detection',
+  'window-management',
+  'clipboard-read',
+  'speaker-selection',
+  'storage-access',
+  'top-level-storage-access',
+  'mediaKeySystem',
+]);
+
+/** Default-deny permission policy. `app` is the Unimux page, `browser` a browser pane. */
+export function decidePermission(permission: string, context: 'app' | 'browser'): PermissionDecision {
+  if (context === 'app') return APP_PERMISSIONS.has(permission) ? 'allow' : 'deny';
+  if (BROWSER_ALLOWED.has(permission)) return 'allow';
+  if (BROWSER_ASK.has(permission)) return 'ask';
+  return 'deny';
+}
+
+/** Only http(s) URLs may be handed to shell.openExternal. */
+export function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IPC argument schemas. Every channel the preload uses must be listed here; index.ts
+// rejects calls whose sender or arguments don't pass.
+
+type Check = (v: unknown) => boolean;
+type ArgSpec = { check: Check; optional?: boolean };
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const str = (max: number): Check => (v) => typeof v === 'string' && v.length <= max;
+const int = (min: number, max: number): Check => (v) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const num = (min: number, max: number): Check => (v) =>
+  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const bool: Check = (v) => typeof v === 'boolean';
+const oneOf = (...values: unknown[]): Check => (v) => values.includes(v);
+const browserUrl: Check = (v) => typeof v === 'string' && v.length <= 8192 && isAllowedBrowserUrl(v);
+const shape = (fields: Record<string, ArgSpec>): Check => (v) => {
+  if (!isRecord(v)) return false;
+  for (const key of Object.keys(v)) {
+    const spec = fields[key];
+    if (!spec) return false;
+    if (v[key] === undefined && spec.optional) continue;
+    if (!spec.check(v[key])) return false;
+  }
+  return Object.entries(fields).every(([k, spec]) => spec.optional || k in v);
+};
+
+const req = (check: Check): ArgSpec => ({ check });
+const opt = (check: Check): ArgSpec => ({ check, optional: true });
+
+const id = req(str(128));
+const step = req(oneOf(1, -1));
+const title = req(str(500));
+const surfaceType = opt(oneOf('terminal', 'browser'));
+
+export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
+  'mux:get-state': [],
+  'pty:attach': [id],
+  'pty:spawn': [
+    req(
+      shape({
+        surfaceId: id,
+        workspaceId: id,
+        paneId: id,
+        cwd: opt(str(4096)),
+        shellProfileId: opt(str(128)),
+        cols: req(int(1, 2000)),
+        rows: req(int(1, 1000)),
+      }),
+    ),
+  ],
+  'pty:write': [id, req(str(4 * 1024 * 1024))],
+  'pty:resize': [id, req(int(1, 2000)), req(int(1, 1000))],
+  'pty:kill': [id],
+  'mux:create-workspace': [
+    opt(
+      shape({
+        title: opt(str(500)),
+        cwd: opt(str(4096)),
+        color: opt(str(32)),
+        shellProfileId: opt(str(128)),
+        initialUrl: opt(browserUrl),
+      }),
+    ),
+  ],
+  'mux:select-workspace': [id],
+  'mux:select-workspace-index': [req(int(0, 9999))],
+  'mux:cycle-workspace': [step],
+  'mux:reorder-workspaces': [req(int(0, 9999)), req(int(0, 9999))],
+  'mux:rename-workspace': [id, title],
+  'mux:set-workspace-color': [id, req(str(32))],
+  'mux:close-workspace': [id],
+  'mux:split-pane': [
+    req(
+      shape({
+        workspaceId: opt(str(128)),
+        paneId: opt(str(128)),
+        orientation: req(oneOf('left', 'right', 'up', 'down')),
+        surfaceType,
+        url: opt(browserUrl),
+        shellProfileId: opt(str(128)),
+      }),
+    ),
+  ],
+  'mux:create-surface': [
+    req(
+      shape({
+        workspaceId: opt(str(128)),
+        paneId: opt(str(128)),
+        surfaceType,
+        url: opt(browserUrl),
+        shellProfileId: opt(str(128)),
+      }),
+    ),
+  ],
+  'mux:focus-pane': [id, id],
+  'mux:focus-direction': [req(oneOf('left', 'right', 'up', 'down'))],
+  'mux:cycle-focus': [step],
+  'mux:select-surface': [id],
+  'mux:cycle-surface': [step],
+  'mux:close-surface': [id],
+  'mux:close-pane': [id, id],
+  'mux:set-split-ratio': [id, id, req(num(0, 1))],
+  'mux:equalize-splits': [opt(str(128))],
+  'mux:toggle-zoom': [opt(str(128)), opt(str(128))],
+  'mux:swap-panes': [id, id, id],
+  // The patch itself is filtered by sanitizeRendererSurfacePatch.
+  'mux:update-surface': [id, req(isRecord)],
+  'mux:rename-surface': [id, title],
+  'mux:set-control-grant': [id, req(bool)],
+  'mux:mark-read': [id],
+  'mux:clear-notifications': [opt(str(128))],
+  'mux:jump-unread': [],
+  'mux:test-notify': [],
+  // Fields are filtered and clamped by sanitizeSettingsPatch.
+  'mux:update-settings': [req(isRecord)],
+  'shortcuts:set-recording': [req(bool)],
+  'browser:bridge-response': [
+    req((v) => isRecord(v) && typeof v.requestId === 'string' && typeof v.ok === 'boolean'),
+  ],
+  'win:minimize': [],
+  'win:maximize-toggle': [],
+  'win:close': [],
+  'win:is-maximized': [],
+  'sys:open-external': [req(str(8192))],
+  'sys:webview-devtools': [req(int(0, Number.MAX_SAFE_INTEGER))],
+};
+
+export function validateIpcArgs(channel: string, args: unknown[]): boolean {
+  const schema = IPC_SCHEMAS[channel];
+  if (!schema) return false;
+  if (args.length > schema.length) return false;
+  return schema.every((spec, i) => {
+    const v = args[i];
+    if (v === undefined) return Boolean(spec.optional);
+    return spec.check(v);
+  });
+}

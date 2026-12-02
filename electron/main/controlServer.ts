@@ -31,6 +31,7 @@ import {
   type HelloReply,
   type ResponseMessage,
 } from './controlProtocol';
+import { isAllowedBrowserUrl, normalizeUrl } from '../../src/shared/urlPolicy';
 import type { MuxStateManager } from './muxState';
 import type { PtyManager } from './ptyManager';
 
@@ -71,6 +72,11 @@ export interface ControlServerHooks {
   onNotifyDesktop: (title: string, body: string) => void;
   onFocusWindow: () => void;
   onBrowserBridge: (req: BrowserBridgeRequest) => Promise<BrowserBridgeResponse>;
+  /**
+   * Ask the user before `browser eval` runs a script (A3). Without this hook eval is refused.
+   * 'session' allows eval without asking until the app quits.
+   */
+  onConfirmBrowserEval?: (script: string, surfaceId: string) => Promise<'deny' | 'once' | 'session'>;
 }
 
 export interface ControlServerOptions {
@@ -159,6 +165,7 @@ export class ControlServer {
   private connections = new Set<net.Socket>();
   private readonly auth: ControlAuth;
   private readonly limiter: RateLimiter;
+  private browserEvalAllowedForSession = false;
   readonly socketPath: string;
 
   constructor(
@@ -463,7 +470,7 @@ export class ControlServer {
           cwd: str('cwd'),
           color: str('color'),
           shellProfileId: str('shell'),
-          initialUrl: str('url'),
+          initialUrl: str('url') ? browserUrl(str('url')!) : undefined,
           activate: args.activate !== false,
         });
         return {
@@ -533,7 +540,7 @@ export class ControlServer {
           paneId: t.paneId,
           orientation,
           surfaceType,
-          url: str('url'),
+          url: str('url') ? browserUrl(str('url')!) : undefined,
           cwd: str('cwd'),
           shellProfileId: str('shell'),
         });
@@ -552,7 +559,7 @@ export class ControlServer {
           workspaceId: t.workspace.id,
           paneId: t.paneId,
           surfaceType,
-          url: str('url'),
+          url: str('url') ? browserUrl(str('url')!) : undefined,
           cwd: str('cwd'),
           shellProfileId: str('shell'),
           activate: args.activate !== false,
@@ -730,7 +737,7 @@ export class ControlServer {
       }
 
       case 'open-url': {
-        const url = normalizeUrl(str('url') ?? 'https://example.com');
+        const url = browserUrl(str('url') ?? 'https://example.com');
         const t = target();
         const ws = t.workspace;
         // Check if an existing browser pane exists in this workspace unless --new-split is set
@@ -779,13 +786,14 @@ export class ControlServer {
         if (!surface || surface.type !== 'browser') {
           throw new Error(`Surface ${targetSurfaceId} is not a browser surface`);
         }
+        if (action === 'eval') await this.confirmBrowserEval(str('code') ?? '', targetSurfaceId);
 
         const resp = await this.hooks.onBrowserBridge({
           requestId: createId('br'),
           surfaceId: targetSurfaceId,
           action: action as BrowserBridgeRequest['action'],
           payload: {
-            url: str('url') ? normalizeUrl(str('url')!) : undefined,
+            url: str('url') ? browserUrl(str('url')!) : undefined,
             code: str('code'),
           },
         });
@@ -858,6 +866,18 @@ export class ControlServer {
     return { workspace: ws, paneId: pane.id, surfaceId: pane.activeSurfaceId, via };
   }
 
+  private async confirmBrowserEval(script: string, surfaceId: string): Promise<void> {
+    if (this.browserEvalAllowedForSession) return;
+    if (!this.hooks.onConfirmBrowserEval) {
+      throw new ControlCommandError('forbidden', 'browser eval is turned off');
+    }
+    const answer = await this.hooks.onConfirmBrowserEval(script, surfaceId);
+    if (answer === 'deny') {
+      throw new ControlCommandError('forbidden', 'The user declined to run the script (browser eval)');
+    }
+    if (answer === 'session') this.browserEvalAllowedForSession = true;
+  }
+
   private findBrowserSurfaceId(workspaceId?: string): string | undefined {
     const ws = this.mux.getWorkspace(workspaceId);
     if (!ws) return undefined;
@@ -883,15 +903,9 @@ export class ControlServer {
   }
 }
 
-export function normalizeUrl(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return 'https://example.com';
-  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)) return trimmed;
-  if (/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?(\/|$)/i.test(trimmed)) {
-    return `http://${trimmed}`;
-  }
-  if (/^[^\s]+\.[^\s]{2,}/.test(trimmed)) {
-    return `https://${trimmed}`;
-  }
-  return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
+/** Normalizes a URL for a browser pane and refuses anything that isn't a web page. */
+function browserUrl(raw: string): string {
+  const url = normalizeUrl(raw);
+  if (!isAllowedBrowserUrl(url)) throw new Error(`URL not allowed in a browser pane: ${url}`);
+  return url;
 }
