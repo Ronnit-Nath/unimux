@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -6,33 +7,25 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   Notification,
   session,
   shell,
+  Tray,
   webContents,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from 'electron';
+import { quitPromptModel, trayStatus } from '../../src/shared/background';
 import { isAllowedBrowserUrl } from '../../src/shared/urlPolicy';
-import { collectSurfaceIds } from '../../src/shared/splitTree';
-import type {
-  AppSettings,
-  BrowserBridgeRequest,
-  BrowserBridgeResponse,
-  FocusDirection,
-  PaneState,
-  SplitOrientation,
-} from '../../src/shared/types';
-import { AttentionMonitor, desktopToastOptions, handleTerminalBell, handleTerminalNotify, wireAgentStates, type TerminalAlertDeps } from './attention';
+import type { BrowserBridgeRequest, BrowserBridgeResponse, MuxStateSnapshot } from '../../src/shared/types';
 import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
-import { ControlAuth } from './controlAuth';
-import { removeControlFile, writeControlFile } from './controlFile';
-import { ControlServer, createControlSocketPath } from './controlServer';
-import { MuxStateManager, sanitizeRendererSurfacePatch } from './muxState';
-import type { OscEvent } from './oscParser';
-import { PaneStateTracker } from './paneStates';
-import { PtyManager } from './ptyManager';
-import { restartSurface } from './restartSurface';
+import { readControlFile } from './controlFile';
+import { appMenuTemplate } from './appMenu';
+import { HostClient, splitForPipe } from './hostClient';
+import { FIRE_AND_FORGET_CHANNELS, FORWARDED_CHANNELS, hostEventToRenderer } from './hostBridge';
+import { connectOrStartHost, hostSpawnSpec, type HostLaunchDeps } from './hostLauncher';
+import { HostSupervisor, type LostChoice } from './hostSupervisor';
 import {
   BROWSER_PARTITION,
   decidePermission,
@@ -45,66 +38,38 @@ import {
   type IpcSenderInfo,
   type RendererTarget,
 } from './security';
-import { SessionStore } from './sessionStore';
 import { ShortcutRouter } from './shortcutRouter';
-import { appMenuTemplate } from './appMenu';
-import { detectShellProfiles } from './shellProfiles';
-import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from './shellIntegration';
-import { wireSurfacesToPtys } from './surfaceLifecycle';
-import {
-  ProcessSnapshotter,
-  collectWorkspaceMetadata,
-  shouldPollProcessTree,
-  type ProcessEntry,
-} from './workspaceTracker';
+import { renderTrayIconPng } from './trayIcon';
+
+/**
+ * C1: the Electron app is a client of the background host (electron/host/), which owns every
+ * PTY, the state and the control pipe. This process keeps the window, the tray, keyboard
+ * shortcuts, browser panes, dialogs and desktop notifications, and forwards the renderer's
+ * calls to the host. Closing the window keeps the app in the tray; quitting asks whether
+ * running agents keep going in the background.
+ */
 
 let mainWindow: BrowserWindow | null = null;
-let muxState: MuxStateManager | null = null;
-let controlServer: ControlServer | null = null;
-let metadataTimer: NodeJS.Timeout | null = null;
-let controlFilePath: string | null = null;
+let tray: Tray | null = null;
 let rendererTarget: RendererTarget | null = null;
+let snapshot: MuxStateSnapshot | null = null;
+let shortcutsJson = '';
+let trayText = '';
+/** Set once the app is really quitting: the window may close instead of hiding. */
+let quitting = false;
 
-const ptyManager = new PtyManager();
-// B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
-const paneStates = new PaneStateTracker({
-  readScreen: (sid) => ptyManager.readScreen(sid, 40),
-  agentNames: () => muxState?.getSettings().agentProcessNames ?? [],
-});
-let paneStateTimer: NodeJS.Timeout | null = null;
-let escalationTimer: NodeJS.Timeout | null = null;
-const processSnapshotter = new ProcessSnapshotter();
 const shortcutRouter = new ShortcutRouter();
-const pendingBrowserRequests = new Map<
-  string,
-  { resolve: (resp: BrowserBridgeResponse) => void; timer: NodeJS.Timeout }
->();
+/** Browser bridge requests from the host waiting for the renderer: requestId -> host replyId. */
+const pendingBrowserReplies = new Map<string, string>();
+
+const supervisor = new HostSupervisor({
+  connect: () => connectOrStartHost(launchDeps()),
+  onLost: askAfterHostLost,
+});
 
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, ...args);
-  }
-}
-
-/** A Windows toast. Clicking it focuses `surfaceId` (B3), or the latest unread alert. */
-function showDesktopNotification(title: string, body: string, opts: { surfaceId?: string; silent?: boolean } = {}): void {
-  const options = desktopToastOptions(muxState?.getSettings(), title, body, opts.silent);
-  if (!options) return;
-  try {
-    if (Notification.isSupported()) {
-      const notif = new Notification(options);
-      notif.on('click', () => {
-        if (mainWindow) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.focus();
-          if (opts.surfaceId && muxState?.getSurface(opts.surfaceId)) muxState.selectSurface(opts.surfaceId);
-          else muxState?.jumpToLatestUnread();
-        }
-      });
-      notif.show();
-    }
-  } catch {
-    // Ignore OS notification failures
   }
 }
 
@@ -113,20 +78,83 @@ function resolveProjectRoot(): string {
   return path.resolve(__dirname, '..', '..', '..');
 }
 
-function forwardBrowserBridge(req: BrowserBridgeRequest): Promise<BrowserBridgeResponse> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      pendingBrowserRequests.delete(req.requestId);
-      resolve({
-        requestId: req.requestId,
-        ok: false,
-        error: 'Timed out waiting for browser surface response',
-      });
-    }, 8000);
+function host(): HostClient {
+  const client = supervisor.client;
+  if (!client) throw new Error('Not connected to the Unimux background host');
+  return client;
+}
 
-    pendingBrowserRequests.set(req.requestId, { resolve, timer });
-    sendToRenderer('browser:bridge-request', req);
-  });
+const ignore = () => {};
+
+function launchDeps(): HostLaunchDeps {
+  const userDataDir = app.getPath('userData');
+  const controlFile = path.join(userDataDir, 'control.json');
+  return {
+    readControlFile: () => readControlFile(controlFile),
+    isAlive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    },
+    connect: (socketPath, token) => HostClient.connect(socketPath, token),
+    spawnHost: () => {
+      const spec = hostSpawnSpec({
+        execPath: process.execPath,
+        hostScript: path.join(__dirname, '..', 'host', 'hostMain.js'),
+        userDataDir,
+        env: process.env,
+      });
+      const child = spawn(spec.command, spec.args, spec.options);
+      if (!spec.printsPid) {
+        child.on('error', ignore);
+        child.unref();
+        return child.pid ?? 0;
+      }
+      // Windows: a short-lived launcher prints the host's pid (see hostSpawnSpec).
+      return new Promise<number>((resolve) => {
+        let out = '';
+        child.stdout?.on('data', (d: Buffer) => (out += d.toString()));
+        child.on('error', () => resolve(0));
+        child.on('close', () => resolve(Number.parseInt(out.trim(), 10) || 0));
+      });
+    },
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: Date.now,
+  };
+}
+
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/** Tells the host whether the window has the focus (B3 interrupts only when it doesn't). */
+function reportFocus(): void {
+  const focused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused());
+  supervisor.client?.call('client:focus', focused).catch(ignore);
+}
+
+/** A Windows toast. Clicking it focuses `surfaceId` (B3), or the latest unread alert. */
+function showDesktopNotification(title: string, body: string, opts: { surfaceId?: string; silent?: boolean } = {}): void {
+  try {
+    if (!Notification.isSupported()) return;
+    const notif = new Notification({ title, body, silent: opts.silent ?? false });
+    notif.on('click', () => {
+      showWindow();
+      const client = supervisor.client;
+      if (!client) return;
+      if (opts.surfaceId && snapshot?.surfaces[opts.surfaceId]) client.call('mux:select-surface', opts.surfaceId).catch(ignore);
+      else client.call('mux:jump-unread').catch(ignore);
+    });
+    notif.show();
+  } catch {
+    // Ignore OS notification failures
+  }
 }
 
 function handleShortcutInput(event: Electron.Event, input: Electron.Input): void {
@@ -173,8 +201,24 @@ function createWindow(): void {
     mainWindow?.show();
   });
 
+  // C1: closing the window keeps the app (and every agent) running in the tray.
+  mainWindow.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    mainWindow?.hide();
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
   // B3: the taskbar flash stops once the user is back.
-  mainWindow.on('focus', () => mainWindow?.flashFrame(false));
+  mainWindow.on('focus', () => {
+    mainWindow?.flashFrame(false);
+    reportFocus();
+  });
+  mainWindow.on('blur', reportFocus);
+  mainWindow.on('show', reportFocus);
+  mainWindow.on('hide', reportFocus);
   mainWindow.on('maximize', () => sendToRenderer('win:maximized', true));
   mainWindow.on('unmaximize', () => sendToRenderer('win:maximized', false));
 
@@ -197,6 +241,148 @@ function createWindow(): void {
     void mainWindow.loadURL(rendererTarget.url);
   } else {
     void mainWindow.loadFile(rendererTarget.path);
+  }
+}
+
+function trayImage(): Electron.NativeImage {
+  const image = nativeImage.createFromBuffer(renderTrayIconPng(16), { scaleFactor: 1 });
+  image.addRepresentation({ scaleFactor: 2, buffer: renderTrayIconPng(32) });
+  return image;
+}
+
+/** C1 tray: "N running, M waiting", Open and Quit. */
+function updateTray(): void {
+  if (!tray) return;
+  const text = snapshot ? trayStatus(snapshot) : 'Starting…';
+  if (text === trayText) return;
+  trayText = text;
+  tray.setToolTip(`Unimux: ${text}`);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: text, enabled: false },
+      { type: 'separator' },
+      { label: 'Open Unimux', click: showWindow },
+      { label: 'Quit Unimux', click: () => void requestQuit() },
+    ]),
+  );
+}
+
+function createTray(): void {
+  tray = new Tray(trayImage());
+  tray.on('click', showWindow);
+  updateTray();
+}
+
+/**
+ * C1: quitting asks whether running agents (and commands) keep going in the background host,
+ * or stop with the app. Nothing running: no question, the host stops too.
+ */
+async function requestQuit(): Promise<void> {
+  if (quitting) return;
+  const client = supervisor.client;
+  const model = client && snapshot ? quitPromptModel(snapshot) : null;
+  let stop = true;
+  if (model) {
+    showWindow();
+    const options: Electron.MessageBoxOptions = {
+      type: 'question',
+      title: 'Quit Unimux',
+      message: `${model.count} still running in Unimux.`,
+      detail:
+        'Kept running, they carry on in the background, and Unimux picks them up again (with their output) when you open it. ' +
+        'Stop all ends them now.',
+      buttons: [model.keepLabel, model.stopLabel, 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    };
+    const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+    if (response === 2) return;
+    stop = response === 1;
+  }
+  quitting = true;
+  if (stop) await supervisor.stopHost();
+  else supervisor.detach();
+  app.quit();
+}
+
+async function askAfterHostLost(): Promise<LostChoice> {
+  if (quitting) return 'quit';
+  showWindow();
+  const options: Electron.MessageBoxOptions = {
+    type: 'error',
+    title: 'Unimux background host stopped',
+    message: 'The Unimux background host stopped unexpectedly.',
+    detail:
+      'The terminals and agents it was running have ended. Restart it to get your workspaces back with new shells. ' +
+      "If this keeps happening, host.log in Unimux's data folder may say why.",
+    buttons: ['Restart host', 'Quit Unimux'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  return response === 0 ? 'restart' : 'quit';
+}
+
+function applySnapshot(next: MuxStateSnapshot): void {
+  snapshot = next;
+  const json = JSON.stringify(next.settings?.shortcuts ?? {});
+  if (json !== shortcutsJson) {
+    shortcutsJson = json;
+    shortcutRouter.setOverrides(next.settings?.shortcuts ?? {});
+  }
+  updateTray();
+}
+
+async function onHostConnected(client: HostClient, { restarted }: { restarted: boolean }): Promise<void> {
+  let firstState = true;
+  client.on('event', (event: string, data: unknown) => {
+    if (event === 'state') {
+      applySnapshot(data as MuxStateSnapshot);
+      sendToRenderer('mux:state', data);
+      // A new host after a crash: every terminal runs a new PTY, so the renderer starts over.
+      if (firstState && restarted) {
+        for (const s of Object.values(snapshot!.surfaces)) if (s.type === 'terminal') sendToRenderer('pty:reset', s.id);
+      }
+      firstState = false;
+      return;
+    }
+    const forward = hostEventToRenderer(event, data);
+    if (forward) {
+      sendToRenderer(...forward);
+      return;
+    }
+    handleHostRequest(client, event, data as Record<string, unknown>);
+  });
+  await client.subscribe();
+  reportFocus();
+}
+
+/** Things only the window can do, asked by the host. */
+function handleHostRequest(client: HostClient, event: string, data: Record<string, unknown>): void {
+  if (event === 'alert') {
+    if (data.kind === 'toast') {
+      showDesktopNotification(String(data.title ?? ''), String(data.body ?? ''), {
+        surfaceId: typeof data.surfaceId === 'string' ? data.surfaceId : undefined,
+        silent: data.silent === true,
+      });
+    } else if (data.kind === 'flash') {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+    } else if (data.kind === 'beep') {
+      shell.beep();
+    }
+  } else if (event === 'focus-window') {
+    showWindow();
+  } else if (event === 'browser.request') {
+    const req = data.request as BrowserBridgeRequest;
+    pendingBrowserReplies.set(req.requestId, String(data.replyId));
+    sendToRenderer('browser:bridge-request', req);
+    setTimeout(() => pendingBrowserReplies.delete(req.requestId), 10_000);
+  } else if (event === 'confirm.request' && data.kind === 'browser-eval') {
+    void confirmBrowserEval(String(data.script ?? '')).then((answer) =>
+      client.request('app.reply', { replyTo: data.replyId, value: answer }).catch(ignore),
+    );
   }
 }
 
@@ -280,6 +466,7 @@ function installSessionPolicies(): void {
 
 async function confirmBrowserEval(script: string): Promise<'deny' | 'once' | 'session'> {
   if (!mainWindow || mainWindow.isDestroyed()) return 'deny';
+  showWindow();
   const shown = script.length > 4000 ? `${script.slice(0, 4000)}\n…` : script;
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: 'warning',
@@ -326,200 +513,23 @@ function ipcOn(channel: string, fn: IpcFn): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcHandle('mux:get-state', () => muxState!.getSnapshot());
-
-  // Main starts PTYs (wireSurfacesToPtys); a mounting terminal only attaches to its screen.
-  ipcHandle('pty:attach', (surfaceId: string) => ptyManager.attach(surfaceId));
-
-  ipcOn('pty:write', (surfaceId: string, data: string) => {
-    ptyManager.write(surfaceId, data);
-    paneStates.input(surfaceId, data);
-  });
-
-  // B4: the exit bar's Restart / Resume.
-  ipcHandle('pty:restart', (surfaceId: string, mode: 'restart' | 'resume') =>
-    restartSurface(
-      {
-        mux: muxState!,
-        pty: {
-          isRunning: (sid) => ptyManager.isRunning(sid),
-          kill: (sid) => ptyManager.kill(sid),
-          write: (sid, data) => ptyManager.write(sid, data),
-          waitForPrompt: (sid) => waitForPrompt(sid, 8000),
-        },
-        forgetState: (sid) => paneStates.forget(sid),
-        notifyReset: (sid) => sendToRenderer('pty:reset', sid),
-      },
-      surfaceId,
-      mode,
-    ),
-  );
-
-  ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
-    paneStates.resized(surfaceId);
-    ptyManager.resize(surfaceId, cols, rows);
-  });
-
-  ipcHandle('mux:create-workspace', (opts) => {
-    muxState!.createWorkspace(opts);
-  });
-
-  ipcHandle('mux:select-workspace', (workspaceId: string) => {
-    muxState!.selectWorkspace(workspaceId);
-  });
-
-  ipcHandle('mux:select-workspace-index', (index: number) => {
-    muxState!.selectWorkspaceByIndex(index);
-  });
-
-  ipcHandle('mux:cycle-workspace', (step: 1 | -1) => {
-    muxState!.cycleWorkspace(step);
-  });
-
-  ipcHandle('mux:reorder-workspaces', (fromIndex: number, toIndex: number) => {
-    muxState!.reorderWorkspaces(fromIndex, toIndex);
-  });
-
-  ipcHandle('mux:rename-workspace', (workspaceId: string, title: string) => {
-    muxState!.renameWorkspace(workspaceId, title);
-  });
-
-  ipcHandle('mux:set-workspace-color', (workspaceId: string, color: string) => {
-    muxState!.setWorkspaceColor(workspaceId, color);
-  });
-
-  ipcHandle('mux:close-workspace', (workspaceId: string) => {
-    const removed = muxState!.closeWorkspace(workspaceId);
-    for (const sid of removed) ptyManager.kill(sid);
-  });
-
-  ipcHandle('mux:split-pane', (opts: {
-        workspaceId?: string;
-        paneId?: string;
-        orientation: SplitOrientation;
-        surfaceType?: 'terminal' | 'browser';
-        url?: string;
-        shellProfileId?: string;
-      },
-    ) => {
-      muxState!.splitWorkspacePane(opts);
-    },
-  );
-
-  ipcHandle('mux:create-surface', (opts: {
-        workspaceId?: string;
-        paneId?: string;
-        surfaceType?: 'terminal' | 'browser';
-        url?: string;
-        shellProfileId?: string;
-      },
-    ) => {
-      muxState!.createSurfaceInPane(opts);
-    },
-  );
-
-  ipcHandle('mux:focus-pane', (workspaceId: string, paneId: string) => {
-    muxState!.focusPane(workspaceId, paneId);
-  });
-
-  ipcHandle('mux:focus-direction', (direction: FocusDirection) => {
-    muxState!.focusDirection(direction);
-  });
-
-  ipcHandle('mux:cycle-focus', (step: 1 | -1) => {
-    muxState!.cycleFocus(step);
-  });
-
-  ipcHandle('mux:select-surface', (surfaceId: string) => {
-    muxState!.selectSurface(surfaceId);
-  });
-
-  ipcHandle('mux:cycle-surface', (step: 1 | -1) => {
-    muxState!.cycleSurfaceInFocusedPane(step);
-  });
-
-  ipcHandle('mux:close-surface', (surfaceId: string) => {
-    muxState!.closeSurface(surfaceId);
-    ptyManager.kill(surfaceId);
-  });
-
-  ipcHandle('mux:close-pane', (workspaceId: string, paneId: string) => {
-    const removed = muxState!.closePane(workspaceId, paneId);
-    for (const sid of removed) ptyManager.kill(sid);
-  });
-
-  ipcHandle('mux:set-split-ratio', (workspaceId: string, splitId: string, ratio: number) => {
-    muxState!.setSplitRatio(workspaceId, splitId, ratio);
-  });
-
-  ipcHandle('mux:equalize-splits', (workspaceId?: string) => {
-    muxState!.equalizeWorkspaceSplits(workspaceId);
-  });
-
-  ipcHandle('mux:toggle-zoom', (workspaceId?: string, paneId?: string) => {
-    muxState!.toggleZoomPane(workspaceId, paneId);
-  });
-
-  ipcHandle('mux:swap-panes', (workspaceId: string, paneAId: string, paneBId: string) => {
-    muxState!.swapPanes(workspaceId, paneAId, paneBId);
-  });
-
-  ipcHandle('mux:update-surface', (surfaceId: string, patch: unknown) => {
-    // Browser navigation state only; grants and other fields can't be set this way.
-    muxState!.updateSurface(surfaceId, sanitizeRendererSurfacePatch(patch));
-  });
-
-  ipcHandle('mux:set-control-grant', (surfaceId: unknown, granted: unknown) => {
-    if (typeof surfaceId !== 'string' || typeof granted !== 'boolean') return;
-    muxState!.setSurfaceControlGrant(surfaceId, granted);
-  });
-
-  ipcHandle('mux:rename-surface', (surfaceId: string, title: string) => {
-    muxState!.renameSurface(surfaceId, title);
-  });
-
-  ipcHandle('mux:mark-read', (workspaceId: string) => {
-    muxState!.markWorkspaceRead(workspaceId);
-  });
-
-  ipcHandle('mux:clear-notifications', (workspaceId?: string) => {
-    muxState!.clearAllNotifications(workspaceId);
-  });
-
-  ipcHandle('mux:jump-unread', () => {
-    muxState!.jumpToLatestUnread();
-  });
-
-  ipcHandle('mux:focus-next-state', (state: PaneState) => {
-    muxState!.focusNextInState(state);
-  });
-
-  ipcHandle('mux:mark-notification-read', (notificationId: string) => {
-    muxState!.markNotificationRead(notificationId);
-  });
-
-  ipcHandle('mux:mark-all-read', () => {
-    muxState!.markAllNotificationsRead();
-  });
-
-  ipcHandle('mux:test-notify', () => {
-    const item = muxState!.addNotification({
-      title: 'Unimux Notification Test',
-      body: 'Workspace alerts, unread rings, and desktop notifications are working.',
-      level: 'success',
-    });
-    if (muxState!.getSettings().desktopNotifications) {
-      showDesktopNotification(item.title, item.body);
+  // C1: state, PTYs and layout live in the host. Checked here, then forwarded as app.call.
+  for (const channel of FORWARDED_CHANNELS) {
+    if (channel === 'pty:write') {
+      // The pipe takes at most 1 MiB per message: big pastes go in pieces, in order.
+      ipcOn(channel, (surfaceId: string, data: string) => {
+        const client = supervisor.client;
+        if (!client) return;
+        for (const piece of splitForPipe(data)) client.call('pty:write', surfaceId, piece).catch(ignore);
+      });
+    } else if (FIRE_AND_FORGET_CHANNELS.has(channel)) {
+      ipcOn(channel, (...args: unknown[]) => supervisor.client?.call(channel, ...args).catch(ignore));
+    } else if (channel === 'mux:get-state') {
+      ipcHandle(channel, () => snapshot ?? host().call(channel));
+    } else {
+      ipcHandle(channel, (...args: unknown[]) => host().call(channel, ...args));
     }
-  });
-
-  ipcHandle('mux:update-settings', (patch: Partial<AppSettings>) => {
-    const updated = muxState!.updateSettings(patch);
-    ptyManager.setDefaultShellId(updated.defaultShellId);
-    ptyManager.setShellIntegrationEnabled(updated.shellIntegration);
-    shortcutRouter.setOverrides(updated.shortcuts);
-    return updated;
-  });
+  }
 
   // B2: hooks run `node <project>/bin/unimux.js hook ...` by absolute path.
   const hookInstaller = () => {
@@ -538,12 +548,10 @@ function registerIpcHandlers(): void {
   });
 
   ipcOn('browser:bridge-response', (resp: BrowserBridgeResponse) => {
-    const pending = pendingBrowserRequests.get(resp.requestId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      pendingBrowserRequests.delete(resp.requestId);
-      pending.resolve(resp);
-    }
+    const replyId = pendingBrowserReplies.get(resp.requestId);
+    if (!replyId) return;
+    pendingBrowserReplies.delete(resp.requestId);
+    supervisor.client?.request('app.reply', { replyTo: replyId, value: resp }).catch(ignore);
   });
 
   ipcOn('win:minimize', () => mainWindow?.minimize());
@@ -552,6 +560,7 @@ function registerIpcHandlers(): void {
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
   });
+  // Hides to the tray (see the window's 'close' handler).
   ipcOn('win:close', () => mainWindow?.close());
   ipcHandle('win:is-maximized', () => mainWindow?.isMaximized() ?? false);
   ipcOn('sys:open-external', (url: string) => {
@@ -565,114 +574,6 @@ function registerIpcHandlers(): void {
       else wc.openDevTools({ mode: 'bottom' });
     }
   });
-}
-
-/** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */
-function waitForPrompt(surfaceId: string, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      ptyManager.off('shell', onShell);
-      resolve();
-    };
-    const onShell = (sid: string, change: ShellChange) => {
-      if (sid === surfaceId && change.phase === 'prompt') done();
-    };
-    const timer = setTimeout(done, ms);
-    ptyManager.on('shell', onShell);
-  });
-}
-
-/** OSC notifications and BEL: drawer entry and toast first, then the pane-state source (B3). */
-function terminalAlertDeps(): TerminalAlertDeps {
-  return {
-    mux: muxState!,
-    tracker: paneStates,
-    windowFocused: () => mainWindow?.isFocused() ?? false,
-    toast: (title, body, surfaceId) => showDesktopNotification(title, body, { surfaceId }),
-  };
-}
-
-function wirePtyEvents(): void {
-  ptyManager.on('data', (surfaceId: string, data: string, seq: number) => {
-    sendToRenderer('pty:data', surfaceId, data, seq);
-    paneStates.output(surfaceId, data.length);
-  });
-
-  ptyManager.on('shell', (surfaceId: string, change: ShellChange) => {
-    paneStates.shell(surfaceId, change);
-    const surface = muxState?.getSurface(surfaceId);
-    if (!surface || surface.type !== 'terminal') return;
-    const lastExitCode = change.exitCode ?? surface.shell?.lastExitCode;
-    muxState!.updateSurface(surfaceId, {
-      shell: {
-        phase: change.phase,
-        ...(lastExitCode === undefined ? {} : { lastExitCode }),
-        changedAt: Date.now(),
-      },
-      // The command that set a title has ended: back to "<folder> · <shell>".
-      ...(change.finished && surface.programTitle !== undefined ? { programTitle: undefined } : {}),
-    });
-  });
-
-  ptyManager.on('exit', (surfaceId: string, exitCode: number) => {
-    muxState?.updateSurface(surfaceId, { lastExitCode: exitCode });
-    paneStates.exit(surfaceId, exitCode);
-    sendToRenderer('pty:exit', surfaceId, exitCode);
-  });
-
-  ptyManager.on('osc', (surfaceId: string, workspaceId: string, ev: OscEvent) => {
-    if (!muxState) return;
-    const surface = muxState.getSurface(surfaceId);
-
-    if (ev.type === 'title' && surface?.type === 'terminal') {
-      muxState.setTerminalProgramTitle(surfaceId, ev.title ?? '');
-    } else if (ev.type === 'cwd' && ev.cwd) {
-      muxState.updateSurface(surfaceId, { cwd: ev.cwd });
-    } else if (ev.type === 'progress') {
-      if (ev.progress === null || ev.progress === undefined) {
-        muxState.clearProgress(workspaceId);
-      } else {
-        muxState.setProgress(workspaceId, ev.progress);
-      }
-    } else if (ev.type === 'notify') {
-      handleTerminalNotify(terminalAlertDeps(), surfaceId, workspaceId, ev);
-    } else if (ev.type === 'bell') {
-      handleTerminalBell(terminalAlertDeps(), surfaceId, workspaceId, surface?.title);
-    }
-  });
-}
-
-function startMetadataPolling(): void {
-  let tick = 0;
-  let processes: ProcessEntry[] = [];
-  let running = false;
-  const refresh = async () => {
-    if (!muxState || running) return;
-    running = true;
-    try {
-      const workspaces = muxState.getWorkspaces().map((ws) => ({
-        id: ws.id,
-        cwd: ws.cwd,
-        surfaces: ptyManager.getSurfacePids(collectSurfaceIds(ws.root)),
-      }));
-      // Shells idle at their prompt have nothing in front: refresh the process table rarely.
-      const phases = workspaces.flatMap((w) => w.surfaces.map((s) => ptyManager.getShellPhase(s.surfaceId)));
-      if (shouldPollProcessTree(phases, tick++)) processes = await processSnapshotter.snapshot();
-      const metadata = await collectWorkspaceMetadata(workspaces, processes, muxState.getSettings().agentProcessNames);
-      muxState.setMetadata(metadata);
-      for (const ws of workspaces) {
-        for (const s of ws.surfaces) paneStates.foreground(s.surfaceId, metadata[ws.id]?.agents?.[s.surfaceId]);
-      }
-    } catch {
-      // Ignore polling error
-    } finally {
-      running = false;
-    }
-  };
-
-  void refresh();
-  metadataTimer = setInterval(() => void refresh(), 4500);
 }
 
 app.on('web-contents-created', (_e, contents) => {
@@ -697,96 +598,70 @@ app.on('web-contents-created', (_e, contents) => {
   }
 });
 
-app.whenReady().then(async () => {
-  installSessionPolicies();
-  const menuTemplate = appMenuTemplate(process.platform);
-  Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null);
-
-  const store = new SessionStore();
-  const shellProfiles = detectShellProfiles();
-  const projectRoot = resolveProjectRoot();
-  const binDir = path.join(projectRoot, 'bin');
-
-  const socketPath = createControlSocketPath();
-  const controlAuth = new ControlAuth();
-  muxState = new MuxStateManager(store, shellProfiles, socketPath);
-  shortcutRouter.setOverrides(muxState.getSettings().shortcuts);
-  controlServer = new ControlServer(muxState, ptyManager, {
-    onKillSurfaces: (ids) => ids.forEach((id) => ptyManager.kill(id)),
-    onNotifyDesktop: showDesktopNotification,
-    onFocusWindow: () => {
-      if (mainWindow) {
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.focus();
-      }
-    },
-    onBrowserBridge: forwardBrowserBridge,
-    onConfirmBrowserEval: confirmBrowserEval,
-    onPaneReport: (surfaceId, state, message) => paneStates.report(surfaceId, state, message),
-  }, { auth: controlAuth, socketPath });
-
-  ptyManager.configure({
-    socketPath: controlServer.socketPath,
-    binDir,
-    shellProfiles,
-    defaultShellId: muxState.getSettings().defaultShellId,
-    auth: controlAuth,
-    shellIntegration: {
-      enabled: muxState.getSettings().shellIntegration,
-      scriptsDir: path.join(projectRoot, SHELL_INTEGRATION_DIR_NAME),
-    },
-  });
-  wirePtyEvents();
-
-  await controlServer.start();
-  // Lets the CLI run outside Unimux find the pipe; holds the app credential (user-only file).
-  controlFilePath = path.join(app.getPath('userData'), 'control.json');
-  try {
-    writeControlFile(controlFilePath, { socketPath, token: controlAuth.appToken, pid: process.pid });
-  } catch {
-    controlFilePath = null;
+/** Attach to (or start) the host; on failure offer to try again. */
+async function startHost(): Promise<boolean> {
+  for (;;) {
+    try {
+      await supervisor.start();
+      return true;
+    } catch (err) {
+      const { response } = await dialog.showMessageBox({
+        type: 'error',
+        title: 'Unimux',
+        message: "Unimux couldn't start its background host.",
+        detail: err instanceof Error ? err.message : String(err),
+        buttons: ['Try Again', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) return false;
+    }
   }
-  // Shells start once the pipe is up. Subscribed before the renderer forwarder, so every
-  // terminal surface has its PTY by the time the renderer hears about it.
-  wireSurfacesToPtys(muxState, ptyManager);
-  // B1 states -> surfaces, and B3 alerts on transitions.
-  const attention = new AttentionMonitor({
-    mux: muxState,
-    window: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
-    toast: (title, body, surfaceId, silent) => showDesktopNotification(title, body, { surfaceId, silent }),
-    beep: () => shell.beep(),
-  });
-  wireAgentStates(muxState, paneStates, attention);
-  escalationTimer = setInterval(() => attention.checkEscalations(), 15_000);
-  muxState.on('changed', (snapshot) => {
-    paneStates.retain(new Set(Object.keys(snapshot.surfaces)));
-    sendToRenderer('mux:state', snapshot);
-  });
-  paneStateTimer = setInterval(() => {
-    if (paneStates.hasLiveAgents()) void paneStates.tick();
-  }, 500);
-  registerIpcHandlers();
-  createWindow();
-  startMetadataPolling();
+}
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+// One app per user data folder: a second launch brings the first one's window back.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else {
+  app.on('second-instance', showWindow);
 
+  app.whenReady().then(async () => {
+    installSessionPolicies();
+    const menuTemplate = appMenuTemplate(process.platform);
+    Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null);
+
+    supervisor.on('connected', (client: HostClient, info: { restarted: boolean }) => {
+      onHostConnected(client, info).catch(ignore);
+    });
+    supervisor.on('quit', () => {
+      quitting = true;
+      app.quit();
+    });
+    registerIpcHandlers();
+    if (!(await startHost())) {
+      quitting = true;
+      app.quit();
+      return;
+    }
+    createWindow();
+    createTray();
+
+    app.on('activate', () => {
+      if (mainWindow) showWindow();
+      else createWindow();
+    });
+  });
+}
+
+// Any other way of quitting (the OS signing out, a second instance's exit, ...) keeps the
+// host and its agents running; only the tray's Quit can stop them.
 app.on('before-quit', () => {
-  if (metadataTimer) clearInterval(metadataTimer);
-  if (paneStateTimer) clearInterval(paneStateTimer);
-  if (escalationTimer) clearInterval(escalationTimer);
-  processSnapshotter.dispose();
-  muxState?.flushSave();
-  controlServer?.stop();
-  if (controlFilePath) removeControlFile(controlFilePath, process.pid);
-  ptyManager.killAll();
+  quitting = true;
+  supervisor.detach();
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // The window only really closes while quitting; the tray keeps the app alive otherwise.
+  if (quitting) app.quit();
 });

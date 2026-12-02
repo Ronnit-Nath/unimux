@@ -27,7 +27,9 @@ import {
   MAX_MESSAGE_BYTES,
   RateLimiter,
   SUPPORTED_PROTOCOLS,
+  isHostCommand,
   type ControlErrorCode,
+  type EventMessage,
   type HelloReply,
   type ResponseMessage,
 } from './controlProtocol';
@@ -82,6 +84,21 @@ export interface ControlServerHooks {
    * 'done' means idle.
    */
   onPaneReport?: (surfaceId: string, state: PaneReportState, message: string | undefined) => void;
+  /**
+   * C1: `subscribe`, `app.*` and `host.*` from the app credential (panes get `forbidden`).
+   * Served by the background host; without this hook they are unknown commands.
+   */
+  onHostCommand?: (command: string, args: Record<string, unknown>, conn: ControlConnection) => Promise<unknown> | unknown;
+}
+
+/** One authenticated client connection, as the host sees it (C1). */
+export interface ControlConnection {
+  readonly id: number;
+  /** Push an event to this client. Ignored once the connection is closed. */
+  send(event: string, data: unknown): void;
+  readonly closed: boolean;
+  /** Runs once when the connection closes (immediately if it already has). */
+  onClose(fn: () => void): void;
 }
 
 export type PaneReportState = 'waiting' | 'running' | 'done' | 'error';
@@ -121,7 +138,7 @@ const SELF_COMMANDS = new Set([
 ]);
 const UNTARGETED_SELF_COMMANDS = new Set(['ping', 'identify']);
 
-function userHash(): string {
+export function userHash(): string {
   let name = 'user';
   try {
     name = os.userInfo().username;
@@ -168,6 +185,7 @@ function forbidden(command: string): ControlCommandError {
 interface Session {
   token: string;
   role: ControlRole;
+  conn: ControlConnection;
 }
 
 type HelloFail = (code: ControlErrorCode, message: string, extra?: { supported?: number[] }) => void;
@@ -178,6 +196,7 @@ export class ControlServer {
   private readonly auth: ControlAuth;
   private readonly limiter: RateLimiter;
   private browserEvalAllowedForSession = false;
+  private nextConnectionId = 1;
   readonly socketPath: string;
 
   constructor(
@@ -228,8 +247,23 @@ export class ControlServer {
 
   private handleConnection(socket: net.Socket): void {
     socket.on('error', () => {});
-    const send = (msg: HelloReply | ResponseMessage) => {
+    const send = (msg: HelloReply | ResponseMessage | EventMessage) => {
       if (!socket.destroyed && socket.writable) socket.write(`${JSON.stringify(msg)}\n`);
+    };
+    const closeListeners: Array<() => void> = [];
+    let connClosed = false;
+    const conn: ControlConnection = {
+      id: this.nextConnectionId++,
+      send: (event, data) => {
+        if (!connClosed) send({ type: 'event', event, data });
+      },
+      get closed() {
+        return connClosed;
+      },
+      onClose: (fn) => {
+        if (connClosed) fn();
+        else closeListeners.push(fn);
+      },
     };
     let closing = false;
     const hangUp = () => {
@@ -255,6 +289,14 @@ export class ControlServer {
     socket.on('close', () => {
       clearTimeout(helloTimer);
       this.connections.delete(socket);
+      connClosed = true;
+      for (const fn of closeListeners.splice(0)) {
+        try {
+          fn();
+        } catch {
+          // a listener's failure must not affect the others
+        }
+      }
     });
 
     socket.on('data', (chunk: Buffer) => {
@@ -283,7 +325,7 @@ export class ControlServer {
         }
 
         if (!session) {
-          session = this.handleHello(msg, send, helloError);
+          session = this.handleHello(msg, send, helloError, conn);
           if (!session) return;
           clearTimeout(helloTimer);
           continue;
@@ -293,7 +335,12 @@ export class ControlServer {
     });
   }
 
-  private handleHello(msg: unknown, send: (m: HelloReply) => void, fail: HelloFail): Session | null {
+  private handleHello(
+    msg: unknown,
+    send: (m: HelloReply) => void,
+    fail: HelloFail,
+    conn: ControlConnection,
+  ): Session | null {
     if (!isRecord(msg) || msg.type !== 'hello') {
       fail('unauthorized', 'The first message must be a hello with a token (see docs/PROTOCOL.md)');
       return null;
@@ -320,7 +367,7 @@ export class ControlServer {
         ? { surfaceId: role.surfaceId, granted: this.isGranted(role.surfaceId) }
         : {}),
     });
-    return { token: msg.token as string, role };
+    return { token: msg.token as string, role, conn };
   }
 
   private async handleRequest(
@@ -352,13 +399,34 @@ export class ControlServer {
       hangUp();
       return;
     }
+    const args = (msg.args as Record<string, unknown>) ?? {};
+    if (isHostCommand(msg.command)) {
+      // Only the app credential talks to the host itself. Its UI client sends a request per
+      // keystroke and resize, so these aren't rate limited.
+      if (role.role !== 'app') {
+        fail('forbidden', `"${msg.command}" needs the app credential`);
+        return;
+      }
+      if (!this.hooks.onHostCommand) {
+        fail('failed', `Unknown command: ${msg.command}`);
+        return;
+      }
+      try {
+        const data = await this.hooks.onHostCommand(msg.command, args, session.conn);
+        send({ type: 'response', id, ok: true, data: data ?? null });
+      } catch (err) {
+        const code = err instanceof ControlCommandError ? err.code : 'failed';
+        fail(code, err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (!this.limiter.take(role.role === 'app' ? 'app' : `pane:${role.surfaceId}`)) {
       fail('rate_limited', 'Too many requests; slow down');
       return;
     }
 
     try {
-      const data = await this.dispatch(msg.command, (msg.args as Record<string, unknown>) ?? {}, role);
+      const data = await this.dispatch(msg.command, args, role);
       send({ type: 'response', id, ok: true, data: data ?? null });
     } catch (err) {
       const code = err instanceof ControlCommandError ? err.code : 'failed';

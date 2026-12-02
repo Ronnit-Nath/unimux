@@ -189,7 +189,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase C: Agents survive quitting
 
-- [ ] **C1. Background host**
+- [x] **C1. Background host**
   - Move PTY ownership out of the Electron main process into a separate Node process, `unimux-host`, started detached on first launch. It owns all PTYs, screen models, states, the session store and the control pipe.
   - In packaged builds the host runs on the Electron binary with `ELECTRON_RUN_AS_NODE=1` (`@lydell/node-pty` is N-API, so it works there).
   - The Electron app is a client: it attaches over the locked pipe using the A2 protocol, gets the layout and replay history, and streams output.

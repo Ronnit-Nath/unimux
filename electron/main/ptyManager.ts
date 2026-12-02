@@ -70,6 +70,9 @@ export function buildPtyEnv(
   env.UNIMUX_SURFACE_ID = opts.surfaceId;
   // Never pass on a token inherited from an outer Unimux.
   delete env.UNIMUX_TOKEN;
+  // The host runs on the Electron binary in Node mode (C1); a pane's programs must not
+  // (an Electron app started from a pane, e.g. VS Code's `code`, would run as plain Node).
+  for (const k of Object.keys(env)) if (k.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[k];
   if (opts.token) env.UNIMUX_TOKEN = opts.token;
   return env;
 }

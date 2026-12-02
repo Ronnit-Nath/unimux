@@ -1,6 +1,6 @@
 # Unimux control protocol
 
-Version **1**. Implemented by `electron/main/controlServer.ts` and `electron/main/controlProtocol.ts`. Used by `bin/unimux.js`. The background host (C1) will serve the same protocol, so another client or host can replace either side.
+Version **1**. Implemented by `electron/main/controlServer.ts` and `electron/main/controlProtocol.ts`, served by the background host (`electron/host/`, C1). Used by `bin/unimux.js` and by the Unimux app itself (`electron/main/hostClient.ts`), so another client or host can replace either side.
 
 ## Transport
 
@@ -24,7 +24,7 @@ Version **1**. Implemented by `electron/main/controlServer.ts` and `electron/mai
 | macOS | `~/Library/Application Support/unimux/control.json` |
 | Linux | `$XDG_CONFIG_HOME/unimux/control.json` |
 
-`UNIMUX_CONTROL_FILE` overrides the path. The app writes the file at startup, readable only by the owner (mode 0600; on Windows the per-user AppData ACL), and deletes it on quit:
+`UNIMUX_CONTROL_FILE` overrides the path. The background host writes the file when it starts (`pid` is the host's), readable only by the owner (mode 0600; on Windows the per-user AppData ACL), and deletes it when it stops:
 
 ```json
 { "protocol": 1, "socketPath": "\\\\.\\pipe\\unimux-…", "token": "<64 hex>", "pid": 1234 }
@@ -78,13 +78,50 @@ For `unsupported_protocol`, the reply also includes `"supported": [1]`. Any firs
 
 `id` is `null` when the request's id couldn't be read (invalid JSON or a missing id).
 
-### 4. `event` (server → client, reserved)
+### 4. `event` (server → client)
 
 ```json
 { "type": "event", "event": "<name>", "data": { … } }
 ```
 
-Version 1 servers don't send events yet. Clients must ignore event names they don't know. C1 will add subscriptions for output streaming, state changes and so on.
+Sent only to a connection that sent `subscribe` (see [Host messages](#host-messages-c1)). Clients must ignore event names they don't know.
+
+## Host messages (C1)
+
+The background host (`unimux-host`, a detached Node process) owns every PTY, the layout and the pipe; the Unimux app is a client of it. These commands need the **app** credential (a pane token gets `forbidden`) and aren't rate limited, because the app sends one per keystroke.
+
+| Command | Args | Result |
+| --- | --- | --- |
+| `subscribe` | none | `{ protocol, pid, startedAt, userDataDir }`. From now on this connection gets the events below; a `state` event follows at once. |
+| `app.call` | `{ method, params: [] }` | What the method returns. `method` is one of the renderer's IPC channels the host serves (`HOST_METHOD_NAMES` in `electron/host/methodNames.ts`, e.g. `mux:split-pane`, `pty:write`, `pty:attach`), or `client:focus [focused]`. `params` are checked against `IPC_SCHEMAS` (`electron/main/security.ts`); `null` counts as a left-out argument. Unknown methods and bad arguments get `bad_request`. |
+| `app.reply` | `{ replyTo, value }` | `{ accepted }`. Answers an event that carried a `replyId`. Only the connection that was asked can answer. |
+| `host.info` | none | The same as `subscribe`'s result. |
+| `host.shutdown` | none | `{ stopping: true }`. The host then stops every PTY, saves the session, removes `control.json` and exits. |
+
+`pty:attach` returns `{ replay, seq, exited, exitCode? }`: the screen and scrollback serialized as terminal output, and the number of the last chunk it covers. Write the replay, then only `pty.data` chunks with a higher `seq`. Split large `pty:write` input so each request stays under 1 MiB.
+
+### Events
+
+| Event | Data |
+| --- | --- |
+| `state` | The full state snapshot (`MuxStateSnapshot` in `src/shared/types.ts`), after every change. |
+| `pty.data` | `{ surfaceId, data, seq }`. `seq` counts a PTY's chunks from 1. |
+| `pty.exit` | `{ surfaceId, exitCode }` |
+| `pty.reset` | `{ surfaceId }`. The surface got a new PTY (Restart): clear the terminal and attach again. |
+| `alert` | `{ kind: "toast", title, body, surfaceId?, silent? }`, `{ kind: "flash" }` or `{ kind: "beep" }`. |
+| `focus-window` | `{}`. Bring the window to the front. |
+| `browser.request` | `{ replyId, request }`. Run a browser pane command and answer with `app.reply` and a `BrowserBridgeResponse` within 8 s. With no subscriber the command fails with "No Unimux window is open". |
+| `confirm.request` | `{ replyId, kind: "browser-eval", script, surfaceId }`. Ask the user and answer `"deny"`, `"once"` or `"session"`. No answer (or no window) within 5 minutes counts as deny. |
+
+`alert`, `focus-window`, `browser.request` and `confirm.request` go to the most recently subscribed client only. A client tells the host whether its window has the focus with `app.call` `client:focus [true|false]`; B3 alerts interrupt only when no window has it.
+
+### Lifetime
+
+- **One host per user data folder.** The host takes a lock: a pipe named `unimux-<user-hash>-host-<folder-hash>` that accepts nothing. A second host for the same folder exits at once.
+- **Starting.** The app reads `control.json`. If the host named there is alive and answers, the app attaches. Otherwise it starts `<electron> dist-electron/electron/host/hostMain.js --user-data <folder>` with `ELECTRON_RUN_AS_NODE=1` (on Windows through `Start-Process`, so the host inherits none of the app's handles) and waits up to 15 s for a new `control.json`.
+- **Quitting the app.** With nothing running the app sends `host.shutdown`. Otherwise it asks: keep running (the app only disconnects) or stop all (`host.shutdown`).
+- **Crash.** A connection that closes without `host.shutdown` means the host died. The app says so and offers to start a new one; the layout comes back from `session.json`, with new shells.
+- The host logs to `host.log` in the data folder.
 
 ## Error codes
 

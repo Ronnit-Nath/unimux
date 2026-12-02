@@ -35,8 +35,10 @@ Based on [Electron's security checklist](https://www.electronjs.org/docs/latest/
 - **`browser eval` is off by default.** The first `unimux browser eval` shows a dialog with the script and three buttons: Deny (the default), Run Once, and Allow for This Session. Other browser commands don't ask. Every browser command also needs the pane's control grant (A2).
 - **Webview DevTools** can be opened only for webview webContents, never the app window.
 - **Control pipe** (A2): random pipe name, tokens, per-pane permissions, size and rate limits. See `docs/PROTOCOL.md`.
+- **Background host** (C1): the host serves the same pipe with the same tokens. Its host-only commands (`subscribe`, `app.*`, `host.*`) need the app credential; panes get `forbidden`. `app.call` checks its arguments against the same `IPC_SCHEMAS` as the renderer's IPC. On Windows the app starts the host through PowerShell `Start-Process` (ShellExecute), so the host inherits none of the app's handles (sockets, pipes, files). Panes never inherit `ELECTRON_RUN_AS_NODE`.
 
 ## Known limits
 
 - A process running as the same OS user can read `control.json` and get the app credential. Pane tokens limit what well-behaved agents can do and contain mistakes. They don't stop hostile code running as the same user. A pipe ACL restricted to the user's SID is the unscheduled "strict pipe ACL" item.
+- The host's single-instance lock is a pipe with a fixed name per user and data folder (`unimux-<user-hash>-host-<folder-hash>`). It serves nothing (every connection is closed at once), so it leaks no access, but another local user who creates that name first could stop Unimux from starting its host (denial of service only).
 - Browser panes share one persistent partition, so they share cookies and logins with each other, but not with the app.

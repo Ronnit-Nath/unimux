@@ -58,6 +58,21 @@ export type HelloReply =
     }
   | { type: 'hello'; ok: false; error: ControlError; supported?: number[] };
 
+/** Server -> client push (C1 host): output, state and requests for the UI client. */
+export interface EventMessage {
+  type: 'event';
+  event: string;
+  data: unknown;
+}
+
+/**
+ * Commands only the app credential may send, served by the background host (C1) rather than
+ * ControlServer.dispatch: `subscribe`, `app.*` and `host.*`. See docs/PROTOCOL.md.
+ */
+export function isHostCommand(command: string): boolean {
+  return command === 'subscribe' || command.startsWith('app.') || command.startsWith('host.');
+}
+
 export type ResponseMessage =
   | { type: 'response'; id: string | null; ok: true; data: unknown }
   | { type: 'response'; id: string | null; ok: false; error: ControlError };

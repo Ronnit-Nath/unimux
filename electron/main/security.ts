@@ -264,6 +264,8 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'win:is-maximized': [],
   'sys:open-external': [req(str(8192))],
   'sys:webview-devtools': [req(int(0, Number.MAX_SAFE_INTEGER))],
+  // C1: sent by Electron main to the host (never by the renderer): whether the window has focus.
+  'client:focus': [req(bool)],
 };
 
 export function validateIpcArgs(channel: string, args: unknown[]): boolean {

@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app } from 'electron';
 import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
 import type { AppSettings, LayoutNode, Surface, Workspace } from '../../src/shared/types';
@@ -25,8 +24,9 @@ export class SessionStore {
   private readonly settingsPath: string;
   private readonly sessionPath: string;
 
-  constructor(baseDir?: string) {
-    this.userDataDir = baseDir ?? app.getPath('userData');
+  /** `baseDir` is the user data folder (the host gets it from the app; C1). */
+  constructor(baseDir: string) {
+    this.userDataDir = baseDir;
     this.settingsPath = path.join(this.userDataDir, 'settings.json');
     this.sessionPath = path.join(this.userDataDir, 'session.json');
   }

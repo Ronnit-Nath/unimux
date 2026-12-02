@@ -1,0 +1,46 @@
+/**
+ * C1: what the UI client can ask the host to do (`app.call`). The names are the renderer's IPC
+ * channels: Electron main checks the sender and arguments (IPC_SCHEMAS) and forwards the call;
+ * the host checks the arguments again. Window-only channels (win:*, sys:*, shortcuts, agent
+ * hooks, browser bridge replies) stay in Electron (ELECTRON_LOCAL_CHANNELS in hostBridge.ts).
+ */
+export const HOST_METHOD_NAMES: readonly string[] = [
+  'mux:get-state',
+  'pty:attach',
+  'pty:write',
+  'pty:restart',
+  'pty:resize',
+  'mux:create-workspace',
+  'mux:select-workspace',
+  'mux:select-workspace-index',
+  'mux:cycle-workspace',
+  'mux:reorder-workspaces',
+  'mux:rename-workspace',
+  'mux:set-workspace-color',
+  'mux:close-workspace',
+  'mux:split-pane',
+  'mux:create-surface',
+  'mux:focus-pane',
+  'mux:focus-direction',
+  'mux:cycle-focus',
+  'mux:select-surface',
+  'mux:cycle-surface',
+  'mux:close-surface',
+  'mux:close-pane',
+  'mux:set-split-ratio',
+  'mux:equalize-splits',
+  'mux:toggle-zoom',
+  'mux:swap-panes',
+  'mux:update-surface',
+  'mux:set-control-grant',
+  'mux:rename-surface',
+  'mux:mark-read',
+  'mux:clear-notifications',
+  'mux:jump-unread',
+  'mux:focus-next-state',
+  'mux:mark-notification-read',
+  'mux:mark-all-read',
+  'mux:test-notify',
+  'mux:update-settings',
+  'client:focus',
+];

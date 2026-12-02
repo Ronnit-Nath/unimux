@@ -1,0 +1,356 @@
+import { EventEmitter } from 'node:events';
+import type net from 'node:net';
+import path from 'node:path';
+import { collectSurfaceIds } from '../../src/shared/splitTree';
+import type { AppSettings } from '../../src/shared/types';
+import {
+  AttentionMonitor,
+  desktopToastOptions,
+  handleTerminalBell,
+  handleTerminalNotify,
+  wireAgentStates,
+  type TerminalAlertDeps,
+} from '../main/attention';
+import { ControlAuth } from '../main/controlAuth';
+import { removeControlFile, writeControlFile } from '../main/controlFile';
+import { ControlCommandError, PROTOCOL_VERSION } from '../main/controlProtocol';
+import { ControlServer, createControlSocketPath, type ControlConnection } from '../main/controlServer';
+import { MuxStateManager } from '../main/muxState';
+import type { OscEvent } from '../main/oscParser';
+import { PaneStateTracker } from '../main/paneStates';
+import { PtyManager } from '../main/ptyManager';
+import { validateIpcArgs } from '../main/security';
+import { SessionStore } from '../main/sessionStore';
+import { detectShellProfiles } from '../main/shellProfiles';
+import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from '../main/shellIntegration';
+import { wireSurfacesToPtys } from '../main/surfaceLifecycle';
+import { ProcessSnapshotter, collectWorkspaceMetadata, shouldPollProcessTree, type ProcessEntry } from '../main/workspaceTracker';
+import { createAppMethods } from './appMethods';
+import { HOST_METHOD_NAMES } from './methodNames';
+import { ClientHub } from './clientHub';
+import { acquireHostLock, HostAlreadyRunningError } from './hostLock';
+
+export interface HostCoreOptions {
+  /** Where settings.json, session.json and control.json live (the app's user data folder). */
+  userDataDir: string;
+  /** The folder holding bin/ and shell-integration/. */
+  projectRoot: string;
+  socketPath?: string;
+  /** Poll git / ports / processes every 4.5 s (off in tests). Default true. */
+  pollMetadata?: boolean;
+  log?: (message: string) => void;
+}
+
+/** Delay between answering host.shutdown and closing the pipe, so the answer gets out. */
+const SHUTDOWN_DELAY_MS = 100;
+
+/**
+ * C1: the background host. Owns every PTY, screen model, pane state, the session store and the
+ * control pipe; the Electron app is a client that subscribes over the pipe (docs/PROTOCOL.md).
+ * Runs in its own Node process (hostMain.ts), so agents survive the app quitting, crashing or
+ * being updated. Nothing in here may import Electron.
+ *
+ * Events: 'stopped' after shutdown().
+ */
+export class HostCore extends EventEmitter {
+  readonly mux: MuxStateManager;
+  readonly pty = new PtyManager();
+  readonly auth = new ControlAuth();
+  readonly hub = new ClientHub();
+  readonly paneStates: PaneStateTracker;
+  readonly server: ControlServer;
+  readonly startedAt = Date.now();
+  private readonly controlFilePath: string;
+  private readonly methods: ReturnType<typeof createAppMethods>;
+  private readonly processSnapshotter = new ProcessSnapshotter();
+  private lock: net.Server | null = null;
+  private timers: NodeJS.Timeout[] = [];
+  private unwire: Array<() => void> = [];
+  private state: 'new' | 'running' | 'stopping' | 'stopped' = 'new';
+
+  constructor(private readonly opts: HostCoreOptions) {
+    super();
+    const store = new SessionStore(opts.userDataDir);
+    const shellProfiles = detectShellProfiles();
+    const socketPath = opts.socketPath ?? createControlSocketPath();
+    this.controlFilePath = path.join(opts.userDataDir, 'control.json');
+    this.mux = new MuxStateManager(store, shellProfiles, socketPath);
+    // B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
+    this.paneStates = new PaneStateTracker({
+      readScreen: (sid) => this.pty.readScreen(sid, 40),
+      agentNames: () => this.mux.getSettings().agentProcessNames,
+    });
+    this.server = new ControlServer(
+      this.mux,
+      this.pty,
+      {
+        onKillSurfaces: (ids) => ids.forEach((id) => this.pty.kill(id)),
+        onNotifyDesktop: (title, body) => this.toast(title, body),
+        onFocusWindow: () => this.hub.focusWindow(),
+        onBrowserBridge: (req) => this.hub.browserBridge(req),
+        onConfirmBrowserEval: (script, surfaceId) => this.hub.confirmBrowserEval(script, surfaceId),
+        onPaneReport: (surfaceId, state, message) => this.paneStates.report(surfaceId, state, message),
+        onHostCommand: (command, args, conn) => this.handleHostCommand(command, args, conn),
+      },
+      { auth: this.auth, socketPath },
+    );
+    const settings = this.mux.getSettings();
+    this.pty.configure({
+      socketPath,
+      binDir: path.join(opts.projectRoot, 'bin'),
+      shellProfiles,
+      defaultShellId: settings.defaultShellId,
+      auth: this.auth,
+      shellIntegration: {
+        enabled: settings.shellIntegration,
+        scriptsDir: path.join(opts.projectRoot, SHELL_INTEGRATION_DIR_NAME),
+      },
+    });
+    this.methods = createAppMethods(this);
+  }
+
+  get socketPath(): string {
+    return this.server.socketPath;
+  }
+
+  get appToken(): string {
+    return this.auth.appToken;
+  }
+
+  private log(message: string): void {
+    this.opts.log?.(message);
+  }
+
+  /** Takes the per-folder lock, opens the pipe, writes control.json and starts the shells. */
+  async start(): Promise<void> {
+    if (this.state !== 'new') throw new Error('HostCore.start() called twice');
+    try {
+      this.lock = await acquireHostLock(this.opts.userDataDir);
+    } catch (err) {
+      this.state = 'stopped';
+      throw err instanceof HostAlreadyRunningError ? err : new Error(`Couldn't take the host lock: ${String(err)}`);
+    }
+    this.state = 'running';
+    await this.server.start();
+    // Lets the app and the CLI outside Unimux find the pipe; holds the app credential (user-only file).
+    writeControlFile(this.controlFilePath, { socketPath: this.socketPath, token: this.appToken, pid: process.pid });
+
+    this.wirePtyEvents();
+    // Shells start once the pipe is up. Subscribed before the state forwarder, so every
+    // terminal surface has its PTY by the time a client hears about it.
+    this.unwire.push(wireSurfacesToPtys(this.mux, this.pty));
+    // B1 states -> surfaces, and B3 alerts on transitions.
+    const attention = new AttentionMonitor({
+      mux: this.mux,
+      window: () =>
+        this.hub.hasClient
+          ? { isFocused: () => this.hub.windowFocused(), flashFrame: (flag) => flag && this.hub.flash() }
+          : null,
+      toast: (title, body, surfaceId, silent) => this.toast(title, body, { surfaceId, silent }),
+      beep: () => this.hub.beep(),
+    });
+    wireAgentStates(this.mux, this.paneStates, attention);
+    const onChanged = (snapshot: ReturnType<MuxStateManager['getSnapshot']>) => {
+      this.paneStates.retain(new Set(Object.keys(snapshot.surfaces)));
+      this.hub.broadcast('state', snapshot);
+    };
+    this.mux.on('changed', onChanged);
+    this.unwire.push(() => this.mux.off('changed', onChanged));
+    this.timers.push(setInterval(() => attention.checkEscalations(), 15_000));
+    this.timers.push(
+      setInterval(() => {
+        if (this.paneStates.hasLiveAgents()) void this.paneStates.tick();
+      }, 500),
+    );
+    if (this.opts.pollMetadata !== false) this.startMetadataPolling();
+    this.log(`host started: pid ${process.pid}, ${Object.keys(this.mux.getSnapshot().surfaces).length} surfaces`);
+  }
+
+  /** Stops every PTY, saves the session, closes the pipe and removes control.json. Idempotent. */
+  async shutdown(): Promise<void> {
+    if (this.state === 'stopping' || this.state === 'stopped') return;
+    const wasRunning = this.state === 'running';
+    this.state = 'stopping';
+    for (const t of this.timers.splice(0)) clearInterval(t);
+    for (const fn of this.unwire.splice(0)) fn();
+    this.processSnapshotter.dispose();
+    if (wasRunning) {
+      this.mux.flushSave();
+      this.server.stop();
+      removeControlFile(this.controlFilePath, process.pid);
+    }
+    this.pty.killAll();
+    await new Promise<void>((resolve) => (this.lock ? this.lock.close(() => resolve()) : resolve()));
+    this.lock = null;
+    this.state = 'stopped';
+    this.log('host stopped');
+    this.emit('stopped');
+  }
+
+  /** A Windows toast through the window (B3), unless do-not-disturb. Clicking it focuses `surfaceId`. */
+  toast(title: string, body: string, opts: { surfaceId?: string; silent?: boolean } = {}): void {
+    const options = desktopToastOptions(this.mux.getSettings(), title, body, opts.silent);
+    if (!options) return;
+    this.hub.toast(options.title, options.body, { surfaceId: opts.surfaceId, silent: options.silent });
+  }
+
+  applySettings(patch: Partial<AppSettings>): AppSettings {
+    const updated = this.mux.updateSettings(patch);
+    this.pty.setDefaultShellId(updated.defaultShellId);
+    this.pty.setShellIntegrationEnabled(updated.shellIntegration);
+    return updated;
+  }
+
+  /** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */
+  waitForPrompt(surfaceId: string, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.pty.off('shell', onShell);
+        resolve();
+      };
+      const onShell = (sid: string, change: ShellChange) => {
+        if (sid === surfaceId && change.phase === 'prompt') done();
+      };
+      const timer = setTimeout(done, ms);
+      this.pty.on('shell', onShell);
+    });
+  }
+
+  private async handleHostCommand(command: string, args: Record<string, unknown>, conn: ControlConnection): Promise<unknown> {
+    switch (command) {
+      case 'subscribe':
+        this.hub.subscribe(conn);
+        conn.send('state', this.mux.getSnapshot());
+        return this.info();
+
+      case 'app.call': {
+        const method = args.method;
+        // JSON turns an undefined argument into null; IPC schemas treat both as "not given".
+        const params = Array.isArray(args.params) ? args.params.map((p) => (p === null ? undefined : p)) : (args.params ?? []);
+        if (typeof method !== 'string' || !HOST_METHOD_NAMES.includes(method) || !this.methods[method]) {
+          throw new ControlCommandError('bad_request', `Unknown app method: ${String(method)}`);
+        }
+        if (!Array.isArray(params) || !validateIpcArgs(method, params)) {
+          throw new ControlCommandError('bad_request', `Invalid arguments for ${method}`);
+        }
+        return this.methods[method](conn, ...params);
+      }
+
+      case 'app.reply':
+        return { accepted: this.hub.reply(conn, args.replyTo, args.value) };
+
+      case 'host.info':
+        return this.info();
+
+      case 'host.shutdown':
+        this.log('shutdown requested by a client');
+        setTimeout(() => void this.shutdown(), SHUTDOWN_DELAY_MS);
+        return { stopping: true };
+
+      default:
+        throw new ControlCommandError('failed', `Unknown command: ${command}`);
+    }
+  }
+
+  private info() {
+    return {
+      protocol: PROTOCOL_VERSION,
+      pid: process.pid,
+      startedAt: this.startedAt,
+      userDataDir: this.opts.userDataDir,
+    };
+  }
+
+  /** OSC notifications and BEL: drawer entry and toast first, then the pane-state source (B3). */
+  private terminalAlertDeps(): TerminalAlertDeps {
+    return {
+      mux: this.mux,
+      tracker: this.paneStates,
+      windowFocused: () => this.hub.windowFocused(),
+      toast: (title, body, surfaceId) => this.toast(title, body, { surfaceId }),
+    };
+  }
+
+  private wirePtyEvents(): void {
+    const { pty, mux, paneStates, hub } = this;
+    pty.on('data', (surfaceId: string, data: string, seq: number) => {
+      hub.broadcast('pty.data', { surfaceId, data, seq });
+      paneStates.output(surfaceId, data.length);
+    });
+
+    pty.on('shell', (surfaceId: string, change: ShellChange) => {
+      paneStates.shell(surfaceId, change);
+      const surface = mux.getSurface(surfaceId);
+      if (!surface || surface.type !== 'terminal') return;
+      const lastExitCode = change.exitCode ?? surface.shell?.lastExitCode;
+      mux.updateSurface(surfaceId, {
+        shell: {
+          phase: change.phase,
+          ...(lastExitCode === undefined ? {} : { lastExitCode }),
+          changedAt: Date.now(),
+        },
+        // The command that set a title has ended: back to "<folder> · <shell>".
+        ...(change.finished && surface.programTitle !== undefined ? { programTitle: undefined } : {}),
+      });
+    });
+
+    pty.on('exit', (surfaceId: string, exitCode: number) => {
+      mux.updateSurface(surfaceId, { lastExitCode: exitCode });
+      paneStates.exit(surfaceId, exitCode);
+      hub.broadcast('pty.exit', { surfaceId, exitCode });
+    });
+
+    pty.on('spawn-error', (surfaceId: string, err: unknown) => {
+      this.log(`couldn't start a shell for ${surfaceId}: ${String(err)}`);
+    });
+
+    pty.on('osc', (surfaceId: string, workspaceId: string, ev: OscEvent) => {
+      const surface = mux.getSurface(surfaceId);
+      if (ev.type === 'title' && surface?.type === 'terminal') {
+        mux.setTerminalProgramTitle(surfaceId, ev.title ?? '');
+      } else if (ev.type === 'cwd' && ev.cwd) {
+        mux.updateSurface(surfaceId, { cwd: ev.cwd });
+      } else if (ev.type === 'progress') {
+        if (ev.progress === null || ev.progress === undefined) mux.clearProgress(workspaceId);
+        else mux.setProgress(workspaceId, ev.progress);
+      } else if (ev.type === 'notify') {
+        handleTerminalNotify(this.terminalAlertDeps(), surfaceId, workspaceId, ev);
+      } else if (ev.type === 'bell') {
+        handleTerminalBell(this.terminalAlertDeps(), surfaceId, workspaceId, surface?.title);
+      }
+    });
+  }
+
+  private startMetadataPolling(): void {
+    let tick = 0;
+    let processes: ProcessEntry[] = [];
+    let running = false;
+    const refresh = async () => {
+      if (running || this.state !== 'running') return;
+      running = true;
+      try {
+        const workspaces = this.mux.getWorkspaces().map((ws) => ({
+          id: ws.id,
+          cwd: ws.cwd,
+          surfaces: this.pty.getSurfacePids(collectSurfaceIds(ws.root)),
+        }));
+        // Shells idle at their prompt have nothing in front: refresh the process table rarely.
+        const phases = workspaces.flatMap((w) => w.surfaces.map((s) => this.pty.getShellPhase(s.surfaceId)));
+        if (shouldPollProcessTree(phases, tick++)) processes = await this.processSnapshotter.snapshot();
+        const metadata = await collectWorkspaceMetadata(workspaces, processes, this.mux.getSettings().agentProcessNames);
+        if (this.state !== 'running') return;
+        this.mux.setMetadata(metadata);
+        for (const ws of workspaces) {
+          for (const s of ws.surfaces) this.paneStates.foreground(s.surfaceId, metadata[ws.id]?.agents?.[s.surfaceId]);
+        }
+      } catch {
+        // Ignore polling errors
+      } finally {
+        running = false;
+      }
+    };
+    void refresh();
+    this.timers.push(setInterval(() => void refresh(), 4500));
+  }
+}
