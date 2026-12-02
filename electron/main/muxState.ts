@@ -667,6 +667,8 @@ export class MuxStateManager extends EventEmitter {
     const next: TerminalSurface = { ...existing };
     if (agent) next.agent = agent;
     else delete next.agent;
+    // C2: an agent runs here again (started by hand, or via the offer): the offer is done.
+    if (agent && !agent.exit) delete next.restoredAgent;
     this.surfaces[surfaceId] = next;
     this.emitChanged();
   }

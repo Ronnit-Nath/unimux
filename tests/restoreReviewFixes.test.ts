@@ -63,3 +63,24 @@ describe('C2: the restored separator goes below the saved output', () => {
     expect(lines.slice(0, 4)).toEqual(['agent output', '> input box', 'status line', '--- Restored from the previous session ---']);
   });
 });
+
+describe('C2: the resume offer goes once the agent runs again', () => {
+  it('starting the agent by hand clears the offer for good', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { MuxStateManager } = await import('../electron/main/muxState');
+    const { SessionStore } = await import('../electron/main/sessionStore');
+    const { exitBarModel } = await import('../src/shared/exitBar');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-c2o-'));
+    const mux = new MuxStateManager(new SessionStore(dir), [], 'sock');
+    const sid = Object.values(mux.getSnapshot().surfaces).find((s) => s.type === 'terminal')!.id;
+    mux.updateSurface(sid, { restoredAgent: { agentName: 'claude', savedAt: 1 } });
+    // The user types `claude` instead of clicking Resume, then quits it.
+    mux.setSurfaceAgent(sid, { state: 'running', source: 'process', since: 2, agentName: 'claude' });
+    mux.setSurfaceAgent(sid, undefined);
+    const surface = mux.getSurface(sid) as import('../src/shared/types').TerminalSurface;
+    expect(surface.restoredAgent).toBeUndefined();
+    expect(exitBarModel(surface)).toBeNull();
+  });
+});
