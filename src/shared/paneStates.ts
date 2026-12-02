@@ -59,6 +59,25 @@ export function paneStateCounts(snapshot: Pick<MuxStateSnapshot, 'workspaces' | 
   return counts;
 }
 
+/**
+ * The pane to focus next among those in `state`, oldest in that state first (B3): the one
+ * after `currentSurfaceId` in that order, wrapping, or the oldest when the current pane isn't
+ * in that state. Null when no pane is.
+ */
+export function nextSurfaceInState(
+  snapshot: Pick<MuxStateSnapshot, 'workspaces' | 'surfaces'>,
+  state: PaneState,
+  currentSurfaceId: string | undefined,
+): string | null {
+  const ordered = agentEntries(snapshot)
+    .map((e, layoutIndex) => ({ id: e.surface.id, since: e.surface.agent!.since, state: e.surface.agent!.state, layoutIndex }))
+    .filter((e) => e.state === state)
+    .sort((a, b) => a.since - b.since || a.layoutIndex - b.layoutIndex);
+  if (ordered.length === 0) return null;
+  const idx = ordered.findIndex((e) => e.id === currentSurfaceId);
+  return ordered[(idx + 1) % ordered.length].id;
+}
+
 /** "45s", "3m", "2h". */
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

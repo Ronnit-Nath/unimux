@@ -19,12 +19,14 @@ import {
   swapPanesInTree,
   updateSplitRatio,
 } from '../../src/shared/splitTree';
+import { nextSurfaceInState } from '../../src/shared/paneStates';
 import { autoTerminalTitle, isShellDefaultTitle, shellLabel } from '../../src/shared/terminalTitle';
 import { DEFAULT_SETTINGS, WORKSPACE_COLORS } from '../../src/shared/themes';
 import type {
   AgentStatus,
   AppSettings,
   BrowserSurface,
+  PaneState,
   FocusDirection,
   LogEntry,
   MuxStateSnapshot,
@@ -723,6 +725,7 @@ export class MuxStateManager extends EventEmitter {
     }
     this.recomputeUnreadCount(ws.id);
     this.emitChanged();
+    this.emit('notification', item);
     return item;
   }
 
@@ -766,6 +769,33 @@ export class MuxStateManager extends EventEmitter {
         this.markWorkspaceRead(ws.id);
       }
     }
+    this.emitChanged();
+  }
+
+  /** B3: focus the next pane in `state`, oldest first (Ctrl+Shift+J for waiting). */
+  focusNextInState(state: PaneState): string | null {
+    const ws = this.getActiveWorkspace();
+    const current = ws ? findPane(ws.root, ws.focusedPaneId)?.activeSurfaceId : undefined;
+    const next = nextSurfaceInState(this.getSnapshot(), state, current);
+    if (!next || !this.selectSurface(next)) return null;
+    return next;
+  }
+
+  markNotificationRead(notificationId: string): void {
+    const item = this.notifications.find((n) => n.id === notificationId);
+    if (!item || item.read) return;
+    this.notifications = this.notifications.map((n) => (n.id === notificationId ? { ...n, read: true } : n));
+    // The pane's unread dot stays while it has other unread alerts.
+    if (item.surfaceId && !this.notifications.some((n) => n.surfaceId === item.surfaceId && !n.read)) {
+      const s = this.surfaces[item.surfaceId];
+      if (s?.hasUnread) this.surfaces[item.surfaceId] = { ...s, hasUnread: false };
+    }
+    this.recomputeUnreadCount(item.workspaceId);
+    this.emitChanged();
+  }
+
+  markAllNotificationsRead(): void {
+    for (const ws of this.workspaces) this.markWorkspaceRead(ws.id);
     this.emitChanged();
   }
 

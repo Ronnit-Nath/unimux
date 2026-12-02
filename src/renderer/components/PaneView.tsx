@@ -44,6 +44,8 @@ export const PaneView: React.FC<Props> = ({
 
   const activeSurface =
     paneSurfaces.find((s) => s.id === pane.activeSurfaceId) ?? paneSurfaces[0];
+  // B3: a pane with an agent waiting on you gets a pulsing ring.
+  const waiting = paneSurfaces.some((s) => s.type === 'terminal' && s.agent?.state === 'waiting');
 
   const commitRename = (surfaceId: string) => {
     void window.unimux.renameSurface(surfaceId, draftTitle);
@@ -64,6 +66,8 @@ export const PaneView: React.FC<Props> = ({
         outlineOffset: -1,
         position: 'relative',
       }}
+      className={waiting ? 'pane-waiting-ring' : undefined}
+      data-pane-waiting={waiting ? 'true' : undefined}
       onMouseDown={() => {
         if (!isFocused) {
           void window.unimux.focusPane(workspaceId, pane.id);

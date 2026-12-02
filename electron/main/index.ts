@@ -20,8 +20,10 @@ import type {
   BrowserBridgeRequest,
   BrowserBridgeResponse,
   FocusDirection,
+  PaneState,
   SplitOrientation,
 } from '../../src/shared/types';
+import { AttentionMonitor, wireAgentStates } from './attention';
 import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
 import { ControlAuth } from './controlAuth';
 import { removeControlFile, writeControlFile } from './controlFile';
@@ -69,6 +71,7 @@ const paneStates = new PaneStateTracker({
   agentNames: () => muxState?.getSettings().agentProcessNames ?? [],
 });
 let paneStateTimer: NodeJS.Timeout | null = null;
+let escalationTimer: NodeJS.Timeout | null = null;
 const processSnapshotter = new ProcessSnapshotter();
 const shortcutRouter = new ShortcutRouter();
 const pendingBrowserRequests = new Map<
@@ -82,15 +85,19 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
   }
 }
 
-function showDesktopNotification(title: string, body: string): void {
+/** A Windows toast. Clicking it focuses `surfaceId` (B3), or the latest unread alert. */
+function showDesktopNotification(title: string, body: string, opts: { surfaceId?: string; silent?: boolean } = {}): void {
+  const settings = muxState?.getSettings();
+  if (settings?.doNotDisturb) return;
   try {
     if (Notification.isSupported()) {
-      const notif = new Notification({ title, body, silent: false });
+      const notif = new Notification({ title, body, silent: opts.silent ?? !settings?.alertSound });
       notif.on('click', () => {
         if (mainWindow) {
           if (mainWindow.isMinimized()) mainWindow.restore();
           mainWindow.focus();
-          muxState?.jumpToLatestUnread();
+          if (opts.surfaceId && muxState?.getSurface(opts.surfaceId)) muxState.selectSurface(opts.surfaceId);
+          else muxState?.jumpToLatestUnread();
         }
       });
       notif.show();
@@ -165,6 +172,8 @@ function createWindow(): void {
     mainWindow?.show();
   });
 
+  // B3: the taskbar flash stops once the user is back.
+  mainWindow.on('focus', () => mainWindow?.flashFrame(false));
   mainWindow.on('maximize', () => sendToRenderer('win:maximized', true));
   mainWindow.on('unmaximize', () => sendToRenderer('win:maximized', false));
 
@@ -460,6 +469,18 @@ function registerIpcHandlers(): void {
     muxState!.jumpToLatestUnread();
   });
 
+  ipcHandle('mux:focus-next-state', (state: PaneState) => {
+    muxState!.focusNextInState(state);
+  });
+
+  ipcHandle('mux:mark-notification-read', (notificationId: string) => {
+    muxState!.markNotificationRead(notificationId);
+  });
+
+  ipcHandle('mux:mark-all-read', () => {
+    muxState!.markAllNotificationsRead();
+  });
+
   ipcHandle('mux:test-notify', () => {
     const item = muxState!.addNotification({
       title: 'Unimux Notification Test',
@@ -577,7 +598,7 @@ function wirePtyEvents(): void {
         level: ev.level ?? 'info',
       });
       if (muxState.getSettings().desktopNotifications && (!mainWindow?.isFocused() || !item.read)) {
-        showDesktopNotification(item.title, item.body);
+        showDesktopNotification(item.title, item.body, { surfaceId });
       }
     } else if (ev.type === 'bell') {
       paneStates.bell(surfaceId);
@@ -702,7 +723,15 @@ app.whenReady().then(async () => {
   // Shells start once the pipe is up. Subscribed before the renderer forwarder, so every
   // terminal surface has its PTY by the time the renderer hears about it.
   wireSurfacesToPtys(muxState, ptyManager);
-  paneStates.on('change', (surfaceId: string, status) => muxState?.setSurfaceAgent(surfaceId, status));
+  // B1 states -> surfaces, and B3 alerts on transitions.
+  const attention = new AttentionMonitor({
+    mux: muxState,
+    window: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    toast: (title, body, surfaceId, silent) => showDesktopNotification(title, body, { surfaceId, silent }),
+    beep: () => shell.beep(),
+  });
+  wireAgentStates(muxState, paneStates, attention);
+  escalationTimer = setInterval(() => attention.checkEscalations(), 15_000);
   muxState.on('changed', (snapshot) => {
     paneStates.retain(new Set(Object.keys(snapshot.surfaces)));
     sendToRenderer('mux:state', snapshot);
@@ -722,6 +751,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   if (metadataTimer) clearInterval(metadataTimer);
   if (paneStateTimer) clearInterval(paneStateTimer);
+  if (escalationTimer) clearInterval(escalationTimer);
   processSnapshotter.dispose();
   muxState?.flushSave();
   controlServer?.stop();

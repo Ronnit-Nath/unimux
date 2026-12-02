@@ -44,6 +44,7 @@ export class SessionStore {
         lineHeight: clampNumber(raw.lineHeight, 1.0, 2.2, DEFAULT_SETTINGS.lineHeight),
         scrollback: clampNumber(raw.scrollback, 500, 100000, DEFAULT_SETTINGS.scrollback),
         sidebarWidth: clampNumber(raw.sidebarWidth, 180, 520, DEFAULT_SETTINGS.sidebarWidth),
+        escalationMinutes: clampNumber(raw.escalationMinutes, 1, 120, DEFAULT_SETTINGS.escalationMinutes),
         shortcuts: sanitizeShortcutOverrides(raw.shortcuts),
         agentProcessNames:
           sanitizeAgentNames(raw.agentProcessNames) ?? [...DEFAULT_SETTINGS.agentProcessNames],
@@ -152,6 +153,7 @@ const NUMBER_LIMITS: Partial<Record<keyof AppSettings, [number, number]>> = {
   lineHeight: [1.0, 2.2],
   scrollback: [500, 100000],
   sidebarWidth: [180, 520],
+  escalationMinutes: [1, 120],
 };
 const ENUM_SETTINGS: Partial<Record<keyof AppSettings, readonly string[]>> = {
   cursorStyle: ['block', 'underline', 'bar'],

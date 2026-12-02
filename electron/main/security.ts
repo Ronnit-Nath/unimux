@@ -244,6 +244,9 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'mux:mark-read': [id],
   'mux:clear-notifications': [opt(str(128))],
   'mux:jump-unread': [],
+  'mux:focus-next-state': [req(oneOf('waiting', 'running', 'error', 'idle'))],
+  'mux:mark-notification-read': [id],
+  'mux:mark-all-read': [],
   'mux:test-notify': [],
   // Fields are filtered and clamped by sanitizeSettingsPatch.
   'mux:update-settings': [req(isRecord)],

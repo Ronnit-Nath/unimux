@@ -398,6 +398,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   shortcuts: {},
   agentProcessNames: ['claude', 'codex', 'aider', 'gemini', 'opencode'],
   uiFont: 'default',
+  alertOnWaiting: true,
+  alertOnError: true,
+  alertEscalation: true,
+  escalationMinutes: 5,
+  alertFlashFrame: true,
+  alertSound: false,
+  doNotDisturb: false,
 };
 
 export function getThemeById(id: string): ThemePalette {

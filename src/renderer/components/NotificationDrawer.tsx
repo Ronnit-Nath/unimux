@@ -1,5 +1,19 @@
-import React from 'react';
-import { Bell, BellOff, CheckCircle2, Info, Sparkles, Trash2, AlertTriangle, X, XCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  BellOff,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  Info,
+  Moon,
+  Sparkles,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type { NotificationItem } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 
 function formatRelativeTime(ts: number): string {
@@ -9,25 +23,64 @@ function formatRelativeTime(ts: number): string {
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
+const levelIcon = (level: string) => {
+  if (level === 'success') return <CheckCircle2 size={14} style={{ color: 'var(--success)' }} />;
+  if (level === 'warn') return <AlertTriangle size={14} style={{ color: 'var(--warning)' }} />;
+  if (level === 'error') return <XCircle size={14} style={{ color: 'var(--danger)' }} />;
+  return <Info size={14} style={{ color: 'var(--accent)' }} />;
+};
+
+/**
+ * B3 notification drawer (Ctrl+Shift+I): pane, message and time for each alert. Arrow keys
+ * move, Enter (or a click) jumps to the pane. Mark one or all read; clear all; do-not-disturb.
+ */
 export const NotificationDrawer: React.FC = () => {
   const open = useMuxStore((s) => s.notificationsOpen);
   const snapshot = useMuxStore((s) => s.snapshot);
   const setOpen = useMuxStore((s) => s.setNotificationsOpen);
+  const [selected, setSelected] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setSelected(0);
+      listRef.current?.focus();
+    }
+  }, [open]);
 
   if (!open || !snapshot) return null;
 
   const notifications = snapshot.notifications;
   const workspaceById = new Map(snapshot.workspaces.map((w) => [w.id, w]));
+  const dnd = snapshot.settings.doNotDisturb;
+  const current = Math.min(selected, Math.max(0, notifications.length - 1));
 
-  const levelIcon = (level: string) => {
-    if (level === 'success') return <CheckCircle2 size={14} style={{ color: 'var(--success)' }} />;
-    if (level === 'warn') return <AlertTriangle size={14} style={{ color: 'var(--warning)' }} />;
-    if (level === 'error') return <XCircle size={14} style={{ color: 'var(--danger)' }} />;
-    return <Info size={14} style={{ color: 'var(--accent)' }} />;
+  const jump = (n: NotificationItem) => {
+    if (n.surfaceId && snapshot.surfaces[n.surfaceId]) void window.unimux.selectSurface(n.surfaceId);
+    else void window.unimux.selectWorkspace(n.workspaceId);
+    setOpen(false);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelected(Math.min(notifications.length - 1, current + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelected(Math.max(0, current - 1));
+    } else if (e.key === 'Enter' && notifications[current]) {
+      e.preventDefault();
+      jump(notifications[current]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+    }
   };
 
   return (
     <div
+      role="dialog"
+      aria-label="Notifications"
       style={{
         position: 'fixed',
         top: 36,
@@ -60,6 +113,16 @@ export const NotificationDrawer: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <button
             type="button"
+            className={`icon-btn ${dnd ? 'active' : ''}`}
+            data-action="dnd"
+            aria-pressed={dnd}
+            title={dnd ? 'Do not disturb is on: no toasts, flashing or sound' : 'Do not disturb'}
+            onClick={() => void window.unimux.updateSettings({ doNotDisturb: !dnd })}
+          >
+            <Moon size={14} />
+          </button>
+          <button
+            type="button"
             className="icon-btn"
             title="Send Test Notification"
             onClick={() => void window.unimux.triggerTestNotification()}
@@ -69,23 +132,36 @@ export const NotificationDrawer: React.FC = () => {
           <button
             type="button"
             className="icon-btn"
+            data-action="mark-all-read"
+            title="Mark All Read"
+            onClick={() => void window.unimux.markAllNotificationsRead()}
+          >
+            <CheckCheck size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            data-action="clear-all"
             title="Clear All Notifications"
             onClick={() => void window.unimux.clearAllNotifications()}
           >
             <Trash2 size={14} />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Close"
-            onClick={() => setOpen(false)}
-          >
+          <button type="button" className="icon-btn" title="Close" onClick={() => setOpen(false)}>
             <X size={15} />
           </button>
         </div>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div
+        ref={listRef}
+        role="listbox"
+        aria-label="Alerts"
+        tabIndex={0}
+        aria-activedescendant={notifications[current] ? `notif-${notifications[current].id}` : undefined}
+        onKeyDown={onKeyDown}
+        style={{ flex: 1, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8, outline: 'none' }}
+      >
         {notifications.length === 0 ? (
           <div
             style={{
@@ -105,24 +181,28 @@ export const NotificationDrawer: React.FC = () => {
             </div>
           </div>
         ) : (
-          notifications.map((n) => {
+          notifications.map((n, i) => {
             const ws = workspaceById.get(n.workspaceId);
+            const surface = n.surfaceId ? snapshot.surfaces[n.surfaceId] : undefined;
+            const isSelected = i === current;
             return (
               <div
                 key={n.id}
-                onClick={() => {
-                  if (n.surfaceId) {
-                    void window.unimux.selectSurface(n.surfaceId);
-                  } else {
-                    void window.unimux.selectWorkspace(n.workspaceId);
-                  }
-                  setOpen(false);
-                }}
+                id={`notif-${n.id}`}
+                role="option"
+                aria-selected={isSelected}
+                data-notification={n.id}
+                onClick={() => jump(n)}
+                onMouseEnter={() => setSelected(i)}
                 style={{
                   padding: '10px 12px',
                   borderRadius: 8,
                   background: n.read ? 'var(--bg-surface)' : 'var(--bg-elevated)',
-                  border: n.read ? '1px solid var(--border)' : '1px solid var(--accent)',
+                  border: isSelected
+                    ? '1px solid var(--accent)'
+                    : n.read
+                      ? '1px solid var(--border)'
+                      : '1px solid var(--border-strong)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -130,22 +210,43 @@ export const NotificationDrawer: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 12.5, minWidth: 0 }}>
                     {levelIcon(n.level)}
-                    <span>{n.title}</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.title}</span>
+                    {!n.read && (
+                      <span
+                        aria-label="Unread"
+                        style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }}
+                      />
+                    )}
                   </span>
-                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    {formatRelativeTime(n.createdAt)}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    <span className="tabular" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {formatRelativeTime(n.createdAt)}
+                    </span>
+                    {!n.read && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        data-action="mark-read"
+                        title="Mark Read"
+                        style={{ padding: 2 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void window.unimux.markNotificationRead(n.id);
+                        }}
+                      >
+                        <Check size={12} />
+                      </button>
+                    )}
                   </span>
                 </div>
-                {n.subtitle && (
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{n.subtitle}</div>
-                )}
+                {n.subtitle && <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{n.subtitle}</div>}
                 {n.body && (
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>{n.body}</div>
                 )}
                 {ws && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2, minWidth: 0 }}>
                     <span
                       style={{
                         width: 7,
@@ -153,10 +254,12 @@ export const NotificationDrawer: React.FC = () => {
                         borderRadius: 2,
                         background: ws.color,
                         display: 'inline-block',
+                        flexShrink: 0,
                       }}
                     />
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {ws.customTitle ?? ws.title}
+                      {surface ? ` / ${surface.customTitle ?? surface.title}` : ''}
                     </span>
                   </div>
                 )}

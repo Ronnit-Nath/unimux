@@ -267,6 +267,53 @@ export const SettingsModal: React.FC = () => {
             </div>
           </section>
 
+          {/* B3 alerts */}
+          <section>
+            <SectionTitle>Agent Alerts</SectionTitle>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <ToggleRow
+                label="Alert when an agent waits on you"
+                checked={settings.alertOnWaiting}
+                onChange={(v) => update({ alertOnWaiting: v })}
+              />
+              <ToggleRow
+                label="Alert when an agent hits an error"
+                checked={settings.alertOnError}
+                onChange={(v) => update({ alertOnError: v })}
+              />
+              <ToggleRow
+                label="Flash the taskbar (window in background)"
+                checked={settings.alertFlashFrame}
+                onChange={(v) => update({ alertFlashFrame: v })}
+              />
+              <ToggleRow
+                label="Play a sound (window in background)"
+                checked={settings.alertSound}
+                onChange={(v) => update({ alertSound: v })}
+              />
+              <ToggleRow
+                label={`Remind once after ${settings.escalationMinutes} min of waiting`}
+                checked={settings.alertEscalation}
+                onChange={(v) => update({ alertEscalation: v })}
+              />
+              <Field label="Remind after (minutes)">
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={settings.escalationMinutes}
+                  onChange={(e) => update({ escalationMinutes: Number(e.target.value) || 5 })}
+                  style={inputStyle}
+                />
+              </Field>
+              <ToggleRow
+                label="Do not disturb (no toasts, flashing or sound)"
+                checked={settings.doNotDisturb}
+                onChange={(v) => update({ doNotDisturb: v })}
+              />
+            </div>
+          </section>
+
           {/* Agents */}
           <section>
             <SectionTitle>Agents</SectionTitle>

@@ -39,12 +39,19 @@ export const StatusBar: React.FC = () => {
         {PANE_STATES.map((state, i) => (
           <React.Fragment key={state}>
             {i > 0 && <span style={{ color: 'var(--text-muted)' }}>·</span>}
-            <span className="state-count" data-state-count-group={state}>
+            <button
+              type="button"
+              className="state-count"
+              data-state-count-group={state}
+              disabled={counts[state] === 0}
+              title={counts[state] > 0 ? `Go to the next ${state} pane (oldest first)` : undefined}
+              onClick={() => void window.unimux.focusNextInState(state)}
+            >
               <span data-state-count={state} style={{ color: STATE_COLORS[state], fontWeight: 600 }}>
                 {counts[state]}
               </span>{' '}
               {state}
-            </span>
+            </button>
           </React.Fragment>
         ))}
       </div>

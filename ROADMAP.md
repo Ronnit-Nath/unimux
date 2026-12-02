@@ -150,7 +150,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Hooks do nothing outside Unimux.
   - Tests: install, uninstall, re-install without duplicates, existing user hooks preserved.
 
-- [ ] **B3. Getting your attention**
+- [x] **B3. Getting your attention**
   - Waiting pane: wait-colour ring that pulses (static ring with reduced motion). Sidebar card badge with the message.
   - The waiting pulse (pane ring and sidebar card border) animates opacity only: 2.4s, ease-in-out, and static with reduced motion. Nothing else in the state UI animates.
   - Jump to waiting: `Ctrl+Shift+J`, cycling oldest first. (`Ctrl+Shift+U` stays as jump to latest unread.)

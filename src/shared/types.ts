@@ -201,6 +201,17 @@ export interface AppSettings {
   agentProcessNames: string[];
   /** App font (B1): 'default' keeps today's fonts; 'jetbrains-mono' uses the bundled font everywhere. */
   uiFont: 'default' | 'jetbrains-mono';
+  /** B3 alert types: an agent starts waiting / hits an error / is still waiting after a while. */
+  alertOnWaiting: boolean;
+  alertOnError: boolean;
+  alertEscalation: boolean;
+  /** Minutes an agent waits before it's alerted once more. */
+  escalationMinutes: number;
+  /** B3 channels while the window isn't focused (toasts are `desktopNotifications`). */
+  alertFlashFrame: boolean;
+  alertSound: boolean;
+  /** Drawer entries and rings still appear; toasts, flashing and sound don't. */
+  doNotDisturb: boolean;
 }
 
 export interface MuxStateSnapshot {

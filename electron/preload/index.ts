@@ -5,6 +5,7 @@ import type {
   BrowserBridgeResponse,
   FocusDirection,
   MuxStateSnapshot,
+  PaneState,
   SplitOrientation,
   Surface,
 } from '../../src/shared/types';
@@ -67,6 +68,10 @@ export interface UnimuxApi {
   markWorkspaceRead: (workspaceId: string) => Promise<void>;
   clearAllNotifications: (workspaceId?: string) => Promise<void>;
   jumpToLatestUnread: () => Promise<void>;
+  /** B3: focus the next pane in this state, oldest first. */
+  focusNextInState: (state: PaneState) => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
   triggerTestNotification: () => Promise<void>;
 
   // Settings
@@ -152,6 +157,9 @@ const api: UnimuxApi = {
   markWorkspaceRead: (workspaceId) => ipcRenderer.invoke('mux:mark-read', workspaceId),
   clearAllNotifications: (workspaceId) => ipcRenderer.invoke('mux:clear-notifications', workspaceId),
   jumpToLatestUnread: () => ipcRenderer.invoke('mux:jump-unread'),
+  focusNextInState: (state) => ipcRenderer.invoke('mux:focus-next-state', state),
+  markNotificationRead: (notificationId) => ipcRenderer.invoke('mux:mark-notification-read', notificationId),
+  markAllNotificationsRead: () => ipcRenderer.invoke('mux:mark-all-read'),
   triggerTestNotification: () => ipcRenderer.invoke('mux:test-notify'),
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),

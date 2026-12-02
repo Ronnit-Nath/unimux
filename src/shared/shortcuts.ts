@@ -50,6 +50,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { action: 'toggle-sidebar', label: 'Toggle Sidebar', group: 'General', scope: 'app', defaults: ['Ctrl+B'] },
   { action: 'toggle-notifications', label: 'Notification Center', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+I'] },
   { action: 'jump-unread', label: 'Jump to Latest Unread', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+U'] },
+  { action: 'jump-waiting', label: 'Jump to Waiting Agent', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+J'] },
   { action: 'open-settings', label: 'Settings', group: 'General', scope: 'app', defaults: ['Ctrl+,'] },
   { action: 'open-shortcuts', label: 'Keyboard Shortcuts', group: 'General', scope: 'app', defaults: ['Ctrl+/'] },
   { action: 'zoom-in', label: 'Font Size Up', group: 'General', scope: 'app', defaults: ['Ctrl+='] },

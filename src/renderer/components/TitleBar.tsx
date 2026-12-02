@@ -27,6 +27,7 @@ export const TitleBar: React.FC = () => {
   const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
   const notificationsOpen = useMuxStore((s) => s.notificationsOpen);
   const { hint, withHint } = useShortcutHint();
+  const jumpTitle = withHint('Jump to the agent that has waited longest', 'jump-waiting');
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -163,9 +164,15 @@ export const TitleBar: React.FC = () => {
               </span>
             )}
             {needYou > 0 && (
-              <span data-testid="need-you" className="need-you-pill">
+              <button
+                type="button"
+                data-testid="need-you"
+                className="need-you-pill"
+                title={jumpTitle}
+                onClick={() => void window.unimux.focusNextInState('waiting')}
+              >
                 {needYou} need you
-              </span>
+              </button>
             )}
           </div>
           <button

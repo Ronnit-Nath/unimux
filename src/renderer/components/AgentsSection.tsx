@@ -127,7 +127,7 @@ const AgentCard: React.FC<{
 /** The four most useful keys. Reads the live shortcut map, so rebinding updates it. */
 export const KEY_ACTIONS: Array<{ action: string; label: string }> = [
   { action: 'command-palette', label: 'Command palette' },
-  { action: 'jump-unread', label: 'Jump to unread' },
+  { action: 'jump-waiting', label: 'Jump to waiting' },
   { action: 'split-right', label: 'Split right' },
   { action: 'new-workspace', label: 'New workspace' },
 ];

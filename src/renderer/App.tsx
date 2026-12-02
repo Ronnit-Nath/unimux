@@ -90,6 +90,8 @@ export const App: React.FC = () => {
         state.setShortcutsOpen(!state.shortcutsOpen);
       } else if (action === 'jump-unread') {
         void window.unimux.jumpToLatestUnread();
+      } else if (action === 'jump-waiting') {
+        void window.unimux.focusNextInState('waiting');
       } else if (action === 'toggle-zoom') {
         void window.unimux.toggleZoomPane();
       } else if (action === 'find-in-terminal') {

@@ -288,6 +288,45 @@ body,
   cursor: pointer;
 }
 
+/* B3: the waiting pulse. Opacity only, 2.4s ease-in-out; static with reduced motion. Nothing
+   else in the state UI animates. */
+@keyframes waitPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.pane-waiting-ring::after,
+.agent-card[data-state="waiting"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: waitPulse 2.4s ease-in-out infinite;
+}
+
+.pane-waiting-ring::after {
+  border: 2px solid var(--warning);
+  z-index: 30;
+}
+
+.agent-card[data-state="waiting"]::after {
+  inset: -1px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-waiting-ring::after,
+  .agent-card[data-state="waiting"]::after {
+    animation: none;
+  }
+}
+
 .status-bar {
   height: 32px;
   flex-shrink: 0;
