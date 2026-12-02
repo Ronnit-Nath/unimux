@@ -139,7 +139,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
       - Header and status bar counts match the pane states.
       - The KEYS section follows rebinding.
 
-- [ ] **B2. Claude Code and Codex integration**
+- [x] **B2. Claude Code and Codex integration**
   - Settings button "Connect Claude Code": shows a diff, backs up `~/.claude/settings.json`, then adds hooks:
     - Notification → `unimux status waiting "<message>"`
     - Stop → `unimux status done`

@@ -248,6 +248,9 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   // Fields are filtered and clamped by sanitizeSettingsPatch.
   'mux:update-settings': [req(isRecord)],
   'shortcuts:set-recording': [req(bool)],
+  'agents:hook-status': [],
+  'agents:hook-preview': [req(oneOf('claude', 'codex')), req(oneOf('install', 'uninstall'))],
+  'agents:hook-apply': [req(oneOf('claude', 'codex')), req(oneOf('install', 'uninstall'))],
   'browser:bridge-response': [
     req((v) => isRecord(v) && typeof v.requestId === 'string' && typeof v.ok === 'boolean'),
   ],

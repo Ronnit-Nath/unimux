@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import {
   app,
@@ -21,6 +22,7 @@ import type {
   FocusDirection,
   SplitOrientation,
 } from '../../src/shared/types';
+import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
 import { ControlAuth } from './controlAuth';
 import { removeControlFile, writeControlFile } from './controlFile';
 import { ControlServer, createControlSocketPath } from './controlServer';
@@ -473,6 +475,18 @@ function registerIpcHandlers(): void {
     shortcutRouter.setOverrides(updated.shortcuts);
     return updated;
   });
+
+  // B2: hooks run `node <project>/bin/unimux.js hook ...` by absolute path.
+  const hookInstaller = () => {
+    const node = findNodeExecutable();
+    return new AgentHookInstaller({
+      home: os.homedir(),
+      cli: node ? { node, script: path.join(resolveProjectRoot(), 'bin', 'unimux.js') } : null,
+    });
+  };
+  ipcHandle('agents:hook-status', () => hookInstaller().status());
+  ipcHandle('agents:hook-preview', (agent: HookAgent, action: HookAction) => hookInstaller().preview(agent, action));
+  ipcHandle('agents:hook-apply', (agent: HookAgent, action: HookAction) => hookInstaller().apply(agent, action));
 
   ipcOn('shortcuts:set-recording', (recording: unknown) => {
     shortcutRouter.setRecording(recording === true);

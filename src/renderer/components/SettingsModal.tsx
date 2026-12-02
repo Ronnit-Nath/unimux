@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
 import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { AgentIntegrations } from './AgentIntegrations';
 import { ShortcutEditor } from './ShortcutEditor';
 
 export const SettingsModal: React.FC = () => {
@@ -275,6 +276,8 @@ export const SettingsModal: React.FC = () => {
                 onCommit={(names) => update({ agentProcessNames: names })}
               />
             </Field>
+            <div style={{ height: 10 }} />
+            <AgentIntegrations />
           </section>
 
           {/* Keyboard shortcuts */}

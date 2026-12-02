@@ -74,6 +74,17 @@ export interface UnimuxApi {
   /** Pause app shortcuts while Settings records a new key binding. */
   setShortcutRecording: (recording: boolean) => void;
 
+  // B2: Claude Code / Codex hooks
+  agentHookStatus: () => Promise<Record<'claude' | 'codex', { connected: boolean; path: string; blocked?: string }>>;
+  agentHookPreview: (
+    agent: 'claude' | 'codex',
+    action: 'install' | 'uninstall',
+  ) => Promise<{ path: string; diff: string; error?: string }>;
+  agentHookApply: (
+    agent: 'claude' | 'codex',
+    action: 'install' | 'uninstall',
+  ) => Promise<{ ok: boolean; path: string; backupPath?: string; error?: string }>;
+
   // Browser Bridge (Main -> Renderer webview)
   onBrowserBridgeRequest: (cb: (req: BrowserBridgeRequest) => void) => () => void;
   sendBrowserBridgeResponse: (resp: BrowserBridgeResponse) => void;
@@ -145,6 +156,10 @@ const api: UnimuxApi = {
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
   setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),
+
+  agentHookStatus: () => ipcRenderer.invoke('agents:hook-status'),
+  agentHookPreview: (agent, action) => ipcRenderer.invoke('agents:hook-preview', agent, action),
+  agentHookApply: (agent, action) => ipcRenderer.invoke('agents:hook-apply', agent, action),
 
   onBrowserBridgeRequest: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, req: BrowserBridgeRequest) => cb(req);

@@ -221,6 +221,10 @@ Agent & Sidebar Telemetry:
   log [--level info|warn|error|success] [--source S] <message>
   clear-log
 
+Agent Hooks (installed from Settings > Agents; do nothing outside Unimux):
+  hook claude notification|stop|user-prompt-submit   (event JSON on stdin)
+  hook codex '<json>'                                (Codex notify payload)
+
 Embedded Browser Commands:
   open-url <url> [--new-split]
   browser open <url>
@@ -251,9 +255,102 @@ Permissions:
 `);
 }
 
+function readStdin(timeoutMs) {
+  return new Promise((resolve) => {
+    if (process.stdin.isTTY) {
+      resolve('');
+      return;
+    }
+    let text = '';
+    const done = () => {
+      clearTimeout(timer);
+      process.stdin.pause();
+      resolve(text);
+    };
+    const timer = setTimeout(done, timeoutMs);
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => {
+      text += chunk;
+    });
+    process.stdin.on('end', done);
+    process.stdin.on('error', done);
+  });
+}
+
+function firstLine(value) {
+  if (typeof value !== 'string') return undefined;
+  const line = value.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  return line ? line.slice(0, 300) : undefined;
+}
+
+function parseJson(text) {
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * `unimux hook <agent> <event|payload>`: run by Claude Code hooks and Codex's notify setting
+ * (B2; installed from Settings). Turns the agent's event into `unimux status`. It must never
+ * get in the agent's way: outside Unimux (no UNIMUX_SOCKET) it does nothing, it never prints
+ * (Claude Code adds a UserPromptSubmit hook's output to the prompt), and it always exits 0.
+ *   claude notification         -> waiting, with the notification's message (JSON on stdin)
+ *   claude user-prompt-submit   -> running
+ *   claude stop                 -> done
+ *   codex '<json>'              -> done on "agent-turn-complete" (JSON as the last argument)
+ */
+async function runHook(positionals) {
+  if (!process.env.UNIMUX_SOCKET || !process.env.UNIMUX_TOKEN) return;
+  const agent = positionals[1];
+  let state;
+  let message;
+  if (agent === 'claude') {
+    const event = positionals[2];
+    const data = parseJson(await readStdin(1500));
+    if (event === 'notification') {
+      state = 'waiting';
+      message = firstLine(data.message);
+    } else if (event === 'stop') {
+      state = 'done';
+    } else if (event === 'user-prompt-submit') {
+      state = 'running';
+    }
+  } else if (agent === 'codex') {
+    const data = parseJson(positionals[positionals.length - 1] || '{}');
+    if (data.type === 'agent-turn-complete') {
+      state = 'done';
+      message = firstLine(data['last-assistant-message']);
+    }
+  }
+  if (!state) return;
+  await sendControlRequest(
+    { socketPath: process.env.UNIMUX_SOCKET, token: process.env.UNIMUX_TOKEN },
+    'status',
+    {
+      state,
+      message,
+      callerWorkspaceId: process.env.UNIMUX_WORKSPACE_ID,
+      callerPaneId: process.env.UNIMUX_PANE_ID,
+      callerSurfaceId: process.env.UNIMUX_SURFACE_ID,
+    },
+  );
+}
+
 async function main() {
   const { positionals, flags } = parseCliArgs(process.argv.slice(2));
   const cmd = positionals[0];
+
+  if (cmd === 'hook') {
+    try {
+      await runHook(positionals);
+    } catch {
+      // never fail the agent that ran the hook
+    }
+    process.exit(0);
+  }
 
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help' || flags.help || flags.h) {
     printHelp();
