@@ -216,8 +216,11 @@ export class HostCore extends EventEmitter {
   }
 
   applySettings(patch: Partial<AppSettings>): AppSettings {
+    const wasSaving = this.mux.getSettings().restoreScrollback;
     const updated = this.mux.updateSettings(patch);
     if (!updated.restoreScrollback) this.scrollback.clear();
+    // Turned back on: nothing was saved meanwhile, so the next save covers idle terminals too.
+    else if (!wasSaving) for (const sid of this.terminalIds()) this.dirtyScrollback.add(sid);
     this.pty.setDefaultShellId(updated.defaultShellId);
     this.pty.setShellIntegrationEnabled(updated.shellIntegration);
     return updated;
@@ -231,7 +234,9 @@ export class HostCore extends EventEmitter {
 
   /** C2: saves the scrollback of terminals with new output (or of all of them), drops closed ones. */
   async saveScrollback(all: boolean): Promise<void> {
-    if (!this.mux.getSettings().restoreScrollback) {
+    // Checked after every await too: the setting can be turned off while this runs.
+    const enabled = () => this.mux.getSettings().restoreScrollback;
+    if (!enabled()) {
       this.scrollback.clear();
       return;
     }
@@ -242,12 +247,14 @@ export class HostCore extends EventEmitter {
       if (!all && !dirty.has(sid)) continue;
       try {
         const saved = await this.pty.savedText(sid);
+        if (!enabled()) break;
         if (saved?.text) this.scrollback.save(sid, saved);
       } catch (err) {
         this.log(`couldn't save scrollback of ${sid}: ${String(err)}`);
       }
     }
-    this.scrollback.retain(new Set(ids));
+    if (enabled()) this.scrollback.retain(new Set(ids));
+    else this.scrollback.clear();
   }
 
   /** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */

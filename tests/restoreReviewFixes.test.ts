@@ -124,3 +124,46 @@ describe('C2: scrollback over the size cap', () => {
     expect(loaded.text).toMatch(/^\x1b\[0m\d+ \x1b\[31m/);
   });
 });
+
+describe('C2: the Restore Scrollback setting', () => {
+  async function startCore() {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { HostCore } = await import('../electron/host/hostCore');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-c2t-'));
+    const core = new HostCore({ userDataDir: dir, projectRoot: path.resolve(__dirname, '..'), pollMetadata: false });
+    await core.start();
+    const sid = Object.values(core.mux.getSnapshot().surfaces).find((s) => s.type === 'terminal')!.id;
+    const file = path.join(dir, 'scrollback', `${sid}.txt`);
+    const deadline = Date.now() + 15000;
+    while (!(await core.pty.readScreen(sid, 5)).trim() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    return { core, sid, exists: () => fs.existsSync(file), remove: () => fs.rmSync(file, { force: true }) };
+  }
+
+  it('turned off during a save: nothing is left on disk', async () => {
+    const { core, exists } = await startCore();
+    try {
+      const saving = core.saveScrollback(true);
+      core.applySettings({ restoreScrollback: false });
+      await saving;
+      expect(exists()).toBe(false);
+    } finally {
+      await core.shutdown();
+    }
+  }, 30000);
+
+  it('turned back on: idle terminals are saved too', async () => {
+    const { core, exists } = await startCore();
+    try {
+      await core.saveScrollback(false);
+      core.applySettings({ restoreScrollback: false });
+      expect(exists()).toBe(false);
+      core.applySettings({ restoreScrollback: true });
+      await core.saveScrollback(false); // the periodic save: no new output since
+      expect(exists()).toBe(true);
+    } finally {
+      await core.shutdown();
+    }
+  }, 30000);
+});
