@@ -28,6 +28,7 @@ function makeTracker(screen = '') {
   const screens: Record<string, string> = { [SID]: screen };
   const tracker = new PaneStateTracker({
     now: () => now,
+    agentNames: () => DEFAULT_AGENT_NAMES,
     quietMs: 2000,
     readScreen: async (sid) => screens[sid] ?? '',
   });
@@ -130,6 +131,20 @@ describe('B1: each source on its own', () => {
     expect(t.state()).toBe('running');
     t.tracker.shell(SID, { phase: 'prompt', finished: true, exitCode: 0 });
     expect(t.status()).toMatchObject({ state: 'idle', exit: { code: 0 } });
+  });
+
+  it('3. the command name from shell integration finds agents the process name cannot (npm: node.exe)', () => {
+    t.tracker.shell(SID, { phase: 'running', command: 'claude' });
+    expect(t.status()).toMatchObject({ state: 'running', agentName: 'claude' });
+    // The process snapshot sees only node.exe: that must not end the agent.
+    t.tracker.foreground(SID, undefined);
+    expect(t.state()).toBe('running');
+    t.tracker.shell(SID, { phase: 'prompt', finished: true, exitCode: 1 });
+    expect(t.status()).toMatchObject({ state: 'error', exit: { code: 1 } });
+    // Other commands don't make a pane an agent.
+    const t2 = makeTracker();
+    t2.tracker.shell(SID, { phase: 'running', command: 'npm' });
+    expect(t2.status()).toBeUndefined();
   });
 
   it('3. without shell integration, the agent leaving the foreground means idle', () => {

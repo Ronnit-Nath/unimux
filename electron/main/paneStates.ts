@@ -57,6 +57,11 @@ interface PaneRecord {
   isAgent: boolean;
   agentName?: string;
   agentAlive: boolean;
+  /**
+   * How the running agent was found. Found by command name (npm installs run as node.exe),
+   * the process snapshot not naming it doesn't end it; the shell's finish marker does.
+   */
+  agentVia?: 'process' | 'command';
   /** Shell integration seen; then a finished command means the foreground snapshot is stale. */
   shellIntegrated: boolean;
   commandRunning: boolean;
@@ -75,6 +80,8 @@ export interface PaneStateTrackerOptions {
   quietMs?: number;
   /** Plain text of a pane's screen (A4 screen model), for prompt patterns. */
   readScreen: (surfaceId: string) => Promise<string>;
+  /** Agent program names (settings.agentProcessNames), for command names from the shell. */
+  agentNames?: () => readonly string[];
 }
 
 /** Output that clears a notification claim: a real burst, a moment after the notification. */
@@ -87,12 +94,26 @@ export class PaneStateTracker extends EventEmitter {
   private readonly now: () => number;
   private readonly quietMs: number;
   private readonly readScreen: (surfaceId: string) => Promise<string>;
+  private readonly agentNames: () => readonly string[];
 
   constructor(opts: PaneStateTrackerOptions) {
     super();
     this.now = opts.now ?? Date.now;
     this.quietMs = opts.quietMs ?? 2000;
     this.readScreen = opts.readScreen;
+    this.agentNames = opts.agentNames ?? (() => DEFAULT_AGENT_NAMES);
+  }
+
+  private agentStarted(rec: PaneRecord, name: string, via: 'process' | 'command'): void {
+    if (!rec.agentAlive) {
+      rec.agentAlive = true;
+      rec.agentVia = via;
+      rec.exit = undefined;
+      rec.heuristic = undefined;
+      rec.burstBytes = 0;
+    }
+    rec.isAgent = true;
+    rec.agentName = name;
   }
 
   get(surfaceId: string): AgentStatus | undefined {
@@ -139,15 +160,8 @@ export class PaneStateTracker extends EventEmitter {
     if (agentName) {
       // The shell says no command runs: this snapshot predates the agent's exit.
       if (rec.shellIntegrated && !rec.commandRunning) return;
-      if (!rec.agentAlive) {
-        rec.agentAlive = true;
-        rec.exit = undefined;
-        rec.heuristic = undefined;
-        rec.burstBytes = 0;
-      }
-      rec.isAgent = true;
-      rec.agentName = agentName;
-    } else if (rec.agentAlive) {
+      this.agentStarted(rec, agentName, 'process');
+    } else if (rec.agentAlive && rec.agentVia === 'process') {
       this.agentExited(rec, undefined);
     }
     this.update(surfaceId, rec);
@@ -161,6 +175,8 @@ export class PaneStateTracker extends EventEmitter {
       rec.commandRunning = true;
       // A new command: the previous agent's exit no longer describes this pane.
       rec.exit = undefined;
+      const name = change.command ? matchAgentName(change.command, this.agentNames()) : undefined;
+      if (name) this.agentStarted(rec, name, 'command');
     } else {
       rec.commandRunning = false;
       if (change.finished && rec.agentAlive) this.agentExited(rec, change.exitCode);

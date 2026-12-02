@@ -6,6 +6,11 @@ export interface OscEvent {
   mark?: ShellMark;
   /** Exit code reported with 'command-finished', when the shell knows it. */
   exitCode?: number;
+  /**
+   * With 'command-start': the program's name only ("claude"), from Unimux's own shell
+   * integration (133;C;unimux-cmd=<name>). Never the command line.
+   */
+  command?: string;
   title?: string;
   body?: string;
   cwd?: string;
@@ -220,6 +225,11 @@ function parseShellIntegration(code: string, rest: string): OscEvent | null {
   if (!mark) return null;
   if (mark === 'command-finished' && parts[1] !== undefined && /^-?\d+$/.test(parts[1])) {
     return { type: 'shell', mark, exitCode: Number(parts[1]) };
+  }
+  if (mark === 'command-start') {
+    const opt = parts.slice(1).find((p) => p.startsWith('unimux-cmd='));
+    const name = opt?.slice('unimux-cmd='.length);
+    if (name && /^[a-z0-9._-]{1,64}$/.test(name)) return { type: 'shell', mark, command: name };
   }
   return { type: 'shell', mark };
 }

@@ -57,6 +57,25 @@ describe('A4: OSC 133 / 633 parsing', () => {
   });
 });
 
+describe('B1: command name with the command-start marker', () => {
+  it('reads only a clean program name from 133;C;unimux-cmd=<name>', () => {
+    const p = new OscStreamParser();
+    expect(p.push(`${ESC}]133;C;unimux-cmd=claude${BEL}`)).toEqual([
+      { type: 'shell', mark: 'command-start', command: 'claude' },
+    ]);
+    // Anything but a plain name is dropped, never stored.
+    expect(p.push(`${ESC}]133;C;unimux-cmd=rm -rf /${BEL}`)).toEqual([
+      { type: 'shell', mark: 'command-start' },
+    ]);
+    expect(p.push(`${ESC}]133;C;unimux-cmd=${BEL}`)).toEqual([{ type: 'shell', mark: 'command-start' }]);
+  });
+
+  it('the shell tracker passes the name on with the running change', () => {
+    const t = new ShellTracker();
+    expect(t.push({ type: 'shell', mark: 'command-start', command: 'codex' })).toEqual({ phase: 'running', command: 'codex' });
+  });
+});
+
 describe('A4: shell tracker', () => {
   const ev = (mark: string, exitCode?: number): OscEvent =>
     ({ type: 'shell', mark, ...(exitCode === undefined ? {} : { exitCode }) }) as OscEvent;
@@ -168,6 +187,7 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
   });
 
   interface ShellRun {
+    commands: Array<string | undefined>;
     codes: number[];
     marks: string[];
     output: string;
@@ -183,12 +203,13 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
       defaultShellId: profileId,
       shellIntegration: { enabled: true, scriptsDir },
     });
-    const run: ShellRun = { codes: [], marks: [], output: '' };
+    const run: ShellRun = { commands: [], codes: [], marks: [], output: '' };
     pty.on('data', (_sid: string, data: string) => {
       run.output += data;
     });
     pty.on('osc', (_sid: string, _ws: string, e: OscEvent) => {
       if (e.type === 'shell' && e.mark) run.marks.push(e.mark);
+      if (e.type === 'shell' && e.mark === 'command-start') run.commands.push(e.command);
     });
     pty.on('shell', (_sid: string, change: { finished?: boolean; exitCode?: number }) => {
       if (change.finished && change.exitCode !== undefined) run.codes.push(change.exitCode);
@@ -225,6 +246,9 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
         // Command start comes from the PSReadLine hook; it must work on every PSReadLine version.
         expect(run.marks.filter((m) => m === 'command-start')).toHaveLength(2);
         expect(run.codes).toEqual([3, 0]);
+        // B1: the program name (only) comes with command start, so npm-installed agents
+        // (running as node.exe) are still recognised.
+        expect(run.commands).toEqual(['cmd', 'write-output']);
       },
       40000,
     );

@@ -64,7 +64,10 @@ let rendererTarget: RendererTarget | null = null;
 
 const ptyManager = new PtyManager();
 // B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
-const paneStates = new PaneStateTracker({ readScreen: (sid) => ptyManager.readScreen(sid, 40) });
+const paneStates = new PaneStateTracker({
+  readScreen: (sid) => ptyManager.readScreen(sid, 40),
+  agentNames: () => muxState?.getSettings().agentProcessNames ?? [],
+});
 let paneStateTimer: NodeJS.Timeout | null = null;
 const processSnapshotter = new ProcessSnapshotter();
 const shortcutRouter = new ShortcutRouter();

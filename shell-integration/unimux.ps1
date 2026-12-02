@@ -1,7 +1,8 @@
 # Unimux shell integration for PowerShell 5.1 and 7 (passed with -NoExit -EncodedCommand,
 # after the user's profile has loaded). Emits:
 #   OSC 133;A / 133;B  around the prompt
-#   OSC 133;C          when a command line is accepted (needs PSReadLine, any version)
+#   OSC 133;C;unimux-cmd=<name>  when a command line is accepted (needs PSReadLine, any
+#                      version), with the program's name only (never the command line)
 #   OSC 133;D;<exit>   when that command has finished
 #   OSC 9;9;"<path>"   current directory
 # Nothing here may ever print an error: every step is guarded, and a failure only means
@@ -57,7 +58,17 @@ try {
       try {
         if ("$line".Trim()) {
           $Global:__UnimuxCommandRan = $true
-          [Console]::Write("$([char]27)]133;C$([char]7)")
+          # The program's name only, so agents installed with npm (node.exe) are recognised.
+          $name = ''
+          try {
+            $words = "$line".Trim() -split '\s+'
+            $first = $words[0]
+            if (($first -eq '&' -or $first -eq '.') -and $words.Count -gt 1) { $first = $words[1] }
+            $first = $first.Trim([char[]]@('"', "'"))
+            $name = ([IO.Path]::GetFileNameWithoutExtension($first)).ToLowerInvariant() -replace '[^a-z0-9._-]', ''
+            if ($name.Length -gt 64) { $name = '' }
+          } catch { $name = '' }
+          [Console]::Write("$([char]27)]133;C;unimux-cmd=$name$([char]7)")
         }
       } catch { }
       $line

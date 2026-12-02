@@ -86,6 +86,8 @@ export type ShellPhase = 'unknown' | 'prompt' | 'running';
 
 export interface ShellChange {
   phase: 'prompt' | 'running';
+  /** With 'running': the program's name, when the shell reported it (PowerShell). */
+  command?: string;
   /** A command that had started has now ended. */
   finished?: true;
   exitCode?: number;
@@ -105,7 +107,7 @@ export class ShellTracker {
       case 'command-start':
         if (this.phase === 'running') return null;
         this.phase = 'running';
-        return { phase: 'running' };
+        return ev.command ? { phase: 'running', command: ev.command } : { phase: 'running' };
       case 'command-finished':
         if (this.phase !== 'running') {
           if (this.phase === 'unknown') {
