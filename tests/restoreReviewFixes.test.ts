@@ -48,3 +48,18 @@ describe('C2: scrollback files keep their width', () => {
     expect(store.load('surf_new')).toEqual({ text: 'unimux-scrollback cols=5\nlooks like a header', cols: 120 });
   });
 });
+
+describe('C2: the restored separator goes below the saved output', () => {
+  it('even when the cursor was above the last line and the colour had changed', async () => {
+    // Like Claude Code: the cursor sits in the input box, above a dim status line.
+    const model = new ScreenModel({ cols: 80, rows: 24, scrollback: 1000 });
+    model.write('agent output\r\n> input box\r\n\x1b[2mstatus line\x1b[0m\x1b[2A\x1b[3C');
+    const saved = await model.savedText(2000);
+    model.dispose();
+    const replay = new ScreenModel({ cols: 80, rows: 24, scrollback: 1000 });
+    replay.write(restoredScreen(saved, 24));
+    const lines = (await replay.readScreen(100)).split('\n');
+    replay.dispose();
+    expect(lines.slice(0, 4)).toEqual(['agent output', '> input box', 'status line', '--- Restored from the previous session ---']);
+  });
+});

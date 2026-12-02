@@ -120,7 +120,9 @@ export class ScreenModel {
     await this.flush();
     const text = this.serializer
       .serialize({ scrollback: lines, excludeModes: true, excludeAltBuffer: true })
-      .replace(/(?:\x1b\[[0-9;]*[ABCDGHf])+$/, '');
+      // The serializer ends with the cursor move, then the cursor's colour when it differs from
+      // the last cell's. Both go: the restored separator resets the colour itself.
+      .replace(/(?:\x1b\[[0-9;]*[ABCDGHfm])+$/, '');
     return compactBlankLines(text);
   }
 
