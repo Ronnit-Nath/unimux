@@ -11,6 +11,13 @@ export interface TerminalSurface {
   customTitle?: string;
   cwd: string;
   shellProfileId?: string;
+  /** Short shell name for the tab title ("powershell", "bash"), from the profile it runs. */
+  shellName?: string;
+  /**
+   * A title the running program set (OSC 0/2), shown instead of "<folder> · <shell>" until the
+   * command ends. Titles a shell sets about itself are never stored here. Not saved.
+   */
+  programTitle?: string;
   hasUnread?: boolean;
   isBusy?: boolean;
   lastExitCode?: number;

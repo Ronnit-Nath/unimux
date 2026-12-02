@@ -518,6 +518,8 @@ function wirePtyEvents(): void {
         ...(lastExitCode === undefined ? {} : { lastExitCode }),
         changedAt: Date.now(),
       },
+      // The command that set a title has ended: back to "<folder> · <shell>".
+      ...(change.finished && surface.programTitle !== undefined ? { programTitle: undefined } : {}),
     });
   });
 
@@ -530,8 +532,8 @@ function wirePtyEvents(): void {
     if (!muxState) return;
     const surface = muxState.getSurface(surfaceId);
 
-    if (ev.type === 'title' && ev.title && surface && !surface.customTitle) {
-      muxState.updateSurface(surfaceId, { title: ev.title });
+    if (ev.type === 'title' && surface?.type === 'terminal') {
+      muxState.setTerminalProgramTitle(surfaceId, ev.title ?? '');
     } else if (ev.type === 'cwd' && ev.cwd) {
       muxState.updateSurface(surfaceId, { cwd: ev.cwd });
     } else if (ev.type === 'progress') {

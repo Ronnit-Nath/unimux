@@ -19,6 +19,7 @@ import {
   swapPanesInTree,
   updateSplitRatio,
 } from '../../src/shared/splitTree';
+import { autoTerminalTitle, isShellDefaultTitle, shellLabel } from '../../src/shared/terminalTitle';
 import { DEFAULT_SETTINGS, WORKSPACE_COLORS } from '../../src/shared/themes';
 import type {
   AppSettings,
@@ -35,6 +36,7 @@ import type {
   WorkspaceMetadata,
 } from '../../src/shared/types';
 import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
+import { resolveShellProfile } from './shellProfiles';
 
 export class MuxStateManager extends EventEmitter {
   private workspaces: Workspace[] = [];
@@ -62,6 +64,12 @@ export class MuxStateManager extends EventEmitter {
       this.workspaces = restored.workspaces;
       this.surfaces = restored.surfaces;
       this.activeWorkspaceId = restored.activeWorkspaceId;
+      // Restored terminals start new shells (with today's default profile): fresh titles.
+      for (const [id, s] of Object.entries(this.surfaces)) {
+        if (s.type !== 'terminal') continue;
+        const shellName = this.shellNameFor(s.shellProfileId);
+        this.surfaces[id] = { ...s, shellName, programTitle: undefined, title: autoTerminalTitle(s.cwd, shellName) };
+      }
     } else {
       this.createInitialWorkspace();
     }
@@ -74,13 +82,7 @@ export class MuxStateManager extends EventEmitter {
     const wsId = createId('ws');
     const now = Date.now();
 
-    this.surfaces[termId] = {
-      id: termId,
-      type: 'terminal',
-      title: path.basename(home) || 'Terminal',
-      cwd: home,
-      createdAt: now,
-    };
+    this.surfaces[termId] = this.newTerminalSurface(termId, home, undefined, now);
 
     this.workspaces = [
       {
@@ -100,6 +102,29 @@ export class MuxStateManager extends EventEmitter {
       },
     ];
     this.activeWorkspaceId = wsId;
+  }
+
+  /** The shell a new PTY for this profile runs (same resolution as PtyManager.spawn). */
+  private shellNameFor(shellProfileId: string | undefined): string {
+    return shellLabel(resolveShellProfile(this.shellProfiles, shellProfileId, this.settings.defaultShellId).executable);
+  }
+
+  private newTerminalSurface(
+    id: string,
+    cwd: string,
+    shellProfileId: string | undefined,
+    now: number,
+  ): TerminalSurface {
+    const shellName = this.shellNameFor(shellProfileId);
+    return {
+      id,
+      type: 'terminal',
+      title: autoTerminalTitle(cwd, shellName),
+      cwd,
+      shellProfileId,
+      shellName,
+      createdAt: now,
+    };
   }
 
   getSnapshot(): MuxStateSnapshot {
@@ -210,14 +235,7 @@ export class MuxStateManager extends EventEmitter {
           url: opts.initialUrl,
           createdAt: now,
         } satisfies BrowserSurface)
-      : ({
-          id: surfaceId,
-          type: 'terminal',
-          title: path.basename(cwd) || 'Terminal',
-          cwd,
-          shellProfileId: opts?.shellProfileId,
-          createdAt: now,
-        } satisfies TerminalSurface);
+      : this.newTerminalSurface(surfaceId, cwd, opts?.shellProfileId, now);
 
     const workspace: Workspace = {
       id: wsId,
@@ -369,14 +387,7 @@ export class MuxStateManager extends EventEmitter {
             url: opts.url || 'https://example.com',
             createdAt: now,
           } satisfies BrowserSurface)
-        : ({
-            id: surfaceId,
-            type: 'terminal',
-            title: path.basename(cwd) || 'Terminal',
-            cwd,
-            shellProfileId: opts.shellProfileId,
-            createdAt: now,
-          } satisfies TerminalSurface);
+        : this.newTerminalSurface(surfaceId, cwd, opts.shellProfileId, now);
 
     const res = splitPane(ws.root, targetPaneId, opts.orientation, surfaceId);
     if (!res) return null;
@@ -421,14 +432,7 @@ export class MuxStateManager extends EventEmitter {
             url: opts.url || 'https://example.com',
             createdAt: now,
           } satisfies BrowserSurface)
-        : ({
-            id: surfaceId,
-            type: 'terminal',
-            title: path.basename(cwd) || 'Terminal',
-            cwd,
-            shellProfileId: opts.shellProfileId,
-            createdAt: now,
-          } satisfies TerminalSurface);
+        : this.newTerminalSurface(surfaceId, cwd, opts.shellProfileId, now);
 
     this.surfaces[surfaceId] = surface;
     const nextRoot = addSurfaceToPane(ws.root, paneId, surfaceId, opts.activate !== false);
@@ -610,7 +614,12 @@ export class MuxStateManager extends EventEmitter {
   updateSurface(surfaceId: string, patch: Partial<Surface>): void {
     const existing = this.surfaces[surfaceId];
     if (!existing) return;
-    this.surfaces[surfaceId] = { ...existing, ...patch } as Surface;
+    let next = { ...existing, ...patch } as Surface;
+    // A terminal's title follows its folder and program title (see terminalTitle.ts).
+    if (next.type === 'terminal' && ('cwd' in patch || 'programTitle' in patch) && !('title' in patch)) {
+      next = { ...next, title: next.programTitle ?? autoTerminalTitle(next.cwd, next.shellName) };
+    }
+    this.surfaces[surfaceId] = next;
 
     // Keep workspace cwd/title synced with its active terminal when not custom-renamed
     const ws = this.getWorkspaceForSurface(surfaceId);
@@ -630,6 +639,18 @@ export class MuxStateManager extends EventEmitter {
       }
     }
     this.emitChanged();
+  }
+
+  /**
+   * A title reported by the terminal (OSC 0/2), or undefined when its command ended. Titles a
+   * shell sets about itself are dropped, so the tab shows "<folder> · <shell>".
+   */
+  setTerminalProgramTitle(surfaceId: string, raw: string | undefined): void {
+    const existing = this.surfaces[surfaceId];
+    if (!existing || existing.type !== 'terminal') return;
+    const programTitle = raw === undefined || isShellDefaultTitle(raw) ? undefined : raw.trim().slice(0, 500);
+    if (programTitle === existing.programTitle) return;
+    this.updateSurface(surfaceId, { programTitle });
   }
 
   /** Allow (or stop allowing) a terminal pane's token to control other panes. */

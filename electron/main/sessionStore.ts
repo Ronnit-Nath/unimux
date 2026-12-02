@@ -76,6 +76,7 @@ export class SessionStore {
           // Control grants and shell state are per run: a restored pane starts a new shell.
           delete restored.controlGranted;
           delete (restored as { shell?: unknown }).shell;
+          delete (restored as { programTitle?: unknown }).programTitle;
           validSurfaces[id] = restored;
         }
       }
