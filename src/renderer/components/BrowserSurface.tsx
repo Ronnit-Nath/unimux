@@ -32,6 +32,11 @@ export const BrowserSurfaceView: React.FC<Props> = ({
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
   const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
+  // The webview's src is set once, from the URL at mount. surface.url is only a record of
+  // where the page is (it echoes back after every navigation, e.g. with a trailing slash
+  // added); feeding it back into src would navigate again and abort the load in progress.
+  // Later navigation always goes through loadURL (address bar, CLI bridge).
+  const [initialSrc] = useState(() => (isAllowedBrowserUrl(surface.url) ? surface.url : 'about:blank'));
 
   useEffect(() => {
     setAddress(surface.url);
@@ -230,7 +235,7 @@ export const BrowserSurfaceView: React.FC<Props> = ({
           ref={(node) => {
             webviewRef.current = node as WebviewElement | null;
           }}
-          src={isAllowedBrowserUrl(surface.url) ? surface.url : 'about:blank'}
+          src={initialSrc}
           partition={BROWSER_PARTITION}
           style={{ width: '100%', height: '100%', display: 'inline-flex' }}
           // Popups never open: main's window-open handler denies them and sends http(s) links
