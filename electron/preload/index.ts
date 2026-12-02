@@ -16,7 +16,7 @@ export interface UnimuxApi {
 
   // Terminal PTY
   /** The terminal's current screen to replay; main owns the PTY (it starts with the surface). */
-  ptyAttach: (surfaceId: string) => Promise<{ replay: string; seq: number; exited: boolean; exitCode?: number }>;
+  ptyAttach: (surfaceId: string) => Promise<{ replay: string; seq: number; exited: boolean; exitCode?: number; cols?: number; rows?: number }>;
   ptyWrite: (surfaceId: string, data: string) => void;
   ptyResize: (surfaceId: string, cols: number, rows: number) => void;
   /** `seq` numbers chunks per surface; a replay covers every chunk up to its own `seq`. */

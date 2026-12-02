@@ -28,6 +28,10 @@ interface TerminalEntry {
   attachGen: number;
   pendingChunks: Array<{ data: string; seq: number }>;
   resizeTimer: number | null;
+  /** Sized to its pane at least once (fit). */
+  fitted: boolean;
+  /** A replay is being parsed at the host's size: fit() waits for it (writeReplay). */
+  replaying: boolean;
   lastCols: number;
   lastRows: number;
 }
@@ -180,6 +184,8 @@ class TerminalRegistry {
       replaySeq: 0,
       pendingChunks: [],
       resizeTimer: null,
+      fitted: false,
+      replaying: false,
       lastCols: 80,
       lastRows: 24,
     };
@@ -190,14 +196,39 @@ class TerminalRegistry {
   }
 
   /** Main already runs this terminal's PTY; fetch its screen, then follow live output. */
+  /**
+   * The replay is laid out for the host's screen size. Written at another height, this
+   * terminal's viewport would start on a different line than ConPTY's, and ConPTY's next repaint
+   * would overwrite lines (seen after a C2 restore: the new shell's 24 rows vs a 35-row pane).
+   * So it's written at the host's size; a fitted terminal then returns to its own size, which
+   * in ConPTY mode keeps the top line, as ConPTY does when the PTY gets that size.
+   */
+  private writeReplay(entry: TerminalEntry, replay: string, cols?: number, rows?: number): void {
+    const term = entry.terminal;
+    const own = { cols: term.cols, rows: term.rows };
+    if (!cols || !rows || (cols === own.cols && rows === own.rows)) {
+      term.write(replay);
+      return;
+    }
+    const fitted = entry.fitted;
+    entry.replaying = true;
+    term.resize(cols, rows);
+    term.write(replay, () => {
+      entry.replaying = false;
+      // Not fitted yet: fit() below gives it its pane's size (and the PTY too).
+      if (fitted) term.resize(own.cols, own.rows);
+      this.fit(entry.surfaceId);
+    });
+  }
+
   private async attachToPty(entry: TerminalEntry): Promise<void> {
     if (entry.attach !== 'none') return;
     entry.attach = 'pending';
     const gen = entry.attachGen;
     try {
-      const { replay, seq } = await window.unimux.ptyAttach(entry.surfaceId);
+      const { replay, seq, cols, rows } = await window.unimux.ptyAttach(entry.surfaceId);
       if (this.entries.get(entry.surfaceId) !== entry || entry.attachGen !== gen) return;
-      if (replay) entry.terminal.write(replay);
+      if (replay) this.writeReplay(entry, replay, cols, rows);
       entry.replaySeq = seq;
     } catch {
       // Main unreachable: show live output from now on.
@@ -277,8 +308,10 @@ class TerminalRegistry {
     }
     entry.resizeTimer = window.requestAnimationFrame(() => {
       entry.resizeTimer = null;
+      if (entry.replaying) return; // writeReplay fits it once the replay is parsed
       try {
         entry.fitAddon.fit();
+        entry.fitted = true;
         const cols = entry.terminal.cols;
         const rows = entry.terminal.rows;
         if (cols !== entry.lastCols || rows !== entry.lastRows) {

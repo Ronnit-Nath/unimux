@@ -178,6 +178,35 @@ describe('attaching to a PTY main already runs (A4)', () => {
   });
 });
 
+describe('the replay is written at the size the host laid it out at', () => {
+  it('a fitted terminal takes the replay at the host size, then returns to its own', async () => {
+    let resolveAttach!: (v: { replay: string; seq: number; exited: boolean; cols: number; rows: number }) => void;
+    unimux.ptyAttach.mockImplementationOnce(() => new Promise((resolve) => (resolveAttach = resolve)) as never);
+    const surface: TerminalSurface = { id: 'surf_sizes', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    const entry = registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
+    // Fitted to its pane before the replay came back; the host's screen is still 24 rows (C2
+    // restore: the new shell started at 24 rows). Written at 35 rows, the viewport would start
+    // 11 lines above ConPTY's, and its repaint for the new size would overwrite them.
+    Object.assign(entry, { fitted: true });
+    const term = terminals.at(-1)! as FakeTerminal & { cols: number; rows: number; resize: (c: number, r: number) => void };
+    term.cols = 196;
+    term.rows = 35;
+    const log: string[] = [];
+    term.write = vi.fn((d: string, cb?: () => void) => {
+      log.push(`write ${d}`);
+      cb?.();
+    });
+    term.resize = (c: number, r: number) => {
+      log.push(`resize ${c}x${r}`);
+      term.cols = c;
+      term.rows = r;
+    };
+    resolveAttach({ replay: 'SCREEN', seq: 3, exited: false, cols: 196, rows: 24 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(log).toEqual(['resize 196x24', 'write SCREEN', 'resize 196x35']);
+  });
+});
+
 describe('B4: a restarted pane starts over in the same terminal', () => {
   it('resets the terminal and re-attaches, so output from the new shell (seq from 1) shows', async () => {
     unimux.ptyAttach.mockImplementationOnce(async () => ({ replay: 'OLD', seq: 900, exited: true }));

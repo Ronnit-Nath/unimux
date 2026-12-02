@@ -119,6 +119,9 @@ export interface AttachResult {
   seq: number;
   exited: boolean;
   exitCode?: number;
+  /** The screen size `replay` is laid out at: a renderer writes it at this size (see attachToPty). */
+  cols?: number;
+  rows?: number;
 }
 
 /**
@@ -396,8 +399,8 @@ export class PtyManager extends EventEmitter {
   async attach(surfaceId: string): Promise<AttachResult> {
     const managed = this.ptys.get(surfaceId);
     if (!managed) return { replay: '', seq: 0, exited: true };
-    const { replay, seq } = await managed.screen.snapshot();
-    return { replay, seq, exited: managed.exited, exitCode: managed.exitCode };
+    const { replay, seq, cols, rows } = await managed.screen.snapshot();
+    return { replay, seq, cols, rows, exited: managed.exited, exitCode: managed.exitCode };
   }
 
   /** C2: show this saved scrollback above the surface's next (first) shell. */

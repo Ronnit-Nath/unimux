@@ -105,11 +105,14 @@ export class ScreenModel {
    * Serialized screen + scrollback (with colours and modes) for a renderer to replay, and
    * the number of chunks it covers: the renderer drops live chunks with seq <= this.
    */
-  snapshot(): Promise<{ replay: string; seq: number }> {
+  snapshot(): Promise<{ replay: string; seq: number; cols: number; rows: number }> {
     const seq = this.seq;
     return new Promise((resolve) => {
-      // Runs right after the chunks before it are parsed, before any later chunk.
-      this.term.write('', () => resolve({ replay: this.serializer.serialize(), seq }));
+      // Runs right after the chunks before it are parsed, before any later chunk. The size is
+      // the one the replay is laid out at.
+      this.term.write('', () =>
+        resolve({ replay: this.serializer.serialize(), seq, cols: this.term.cols, rows: this.term.rows }),
+      );
     });
   }
 
