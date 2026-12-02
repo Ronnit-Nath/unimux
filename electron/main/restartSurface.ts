@@ -41,11 +41,24 @@ export async function restartSurface(
   if (!model) return;
   if (model.kind === 'restored') {
     const command = mode === 'resume' ? model.resumeCommand : surface.restoredAgent!.agentName;
-    if (mode !== 'dismiss' && !command) throw new Error('No resume command is known for this agent');
+    if (mode === 'dismiss') {
+      deps.mux.updateSurface(surfaceId, { restoredAgent: undefined });
+      return;
+    }
+    if (!command) throw new Error('No resume command is known for this agent');
+    // Typed only at the shell's prompt, never into a program the user started meanwhile. Without
+    // shell integration the phase stays unknown and the command is typed after the wait.
+    const phase = () => {
+      const s = deps.mux.getSurface(surfaceId);
+      return s?.type === 'terminal' ? s.shell?.phase : undefined;
+    };
+    const busy = 'A command is running in this pane: try again once it has finished';
+    if (phase() === 'running') throw new Error(busy);
+    if (phase() !== 'prompt') await deps.pty.waitForPrompt(surfaceId);
+    if (phase() === 'running') throw new Error(busy);
+    if (!deps.pty.write(surfaceId, `${command}\r`)) throw new Error("This pane's shell isn't running");
+    // Cleared only once it ran, so a failure leaves the offer to try again.
     deps.mux.updateSurface(surfaceId, { restoredAgent: undefined });
-    if (mode === 'dismiss') return;
-    if (surface.shell?.phase !== 'prompt') await deps.pty.waitForPrompt(surfaceId);
-    deps.pty.write(surfaceId, `${command}\r`);
     return;
   }
   if (mode === 'dismiss') return;

@@ -182,6 +182,30 @@ describe('C2: offer to resume agents', () => {
     expect(b.state.surface.restoredAgent).toBeUndefined();
   });
 
+  it('never types into a command that is running; the offer stays', async () => {
+    const { d, written, state } = deps(term({ restoredAgent: { agentName: 'claude', savedAt: 1 } }), 'running');
+    await expect(restartSurface(d, 'surf_a', 'resume')).rejects.toThrow(/running/);
+    expect(written).toEqual([]);
+    expect(state.surface.restoredAgent).toEqual({ agentName: 'claude', savedAt: 1 });
+  });
+
+  it('a command started while waiting for the prompt also stops it', async () => {
+    const { d, written, state } = deps(term({ restoredAgent: { agentName: 'claude', savedAt: 1 } }));
+    d.pty.waitForPrompt = vi.fn(async () => {
+      state.surface = { ...state.surface, shell: { phase: 'running', changedAt: 1 } };
+    });
+    await expect(restartSurface(d, 'surf_a', 'restart')).rejects.toThrow(/running/);
+    expect(written).toEqual([]);
+    expect(state.surface.restoredAgent).toBeDefined();
+  });
+
+  it("keeps the offer and says so when the pane's shell isn't running", async () => {
+    const { d, state } = deps(term({ restoredAgent: { agentName: 'claude', savedAt: 1 } }), 'prompt');
+    d.pty.write = () => false;
+    await expect(restartSurface(d, 'surf_a', 'resume')).rejects.toThrow(/shell/);
+    expect(state.surface.restoredAgent).toBeDefined();
+  });
+
   it("waits for the new shell's prompt before typing", async () => {
     const { d, written } = deps(term({ restoredAgent: { agentName: 'claude', savedAt: 1 } }));
     await restartSurface(d, 'surf_a', 'resume');
