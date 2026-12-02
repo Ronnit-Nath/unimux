@@ -43,8 +43,6 @@ export const TerminalSurfaceView: React.FC<Props> = ({
 
     terminalRegistry.attach(
       surface,
-      workspaceId,
-      paneId,
       el,
       snapshot.settings,
       theme,

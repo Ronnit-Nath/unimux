@@ -5,7 +5,6 @@ import type {
   BrowserBridgeResponse,
   FocusDirection,
   MuxStateSnapshot,
-  PtySpawnOptions,
   SplitOrientation,
   Surface,
 } from '../../src/shared/types';
@@ -15,11 +14,12 @@ export interface UnimuxApi {
   onStateChange: (cb: (state: MuxStateSnapshot) => void) => () => void;
 
   // Terminal PTY
-  ptySpawn: (opts: PtySpawnOptions) => Promise<{ pid: number; cwd: string; shellName: string; history: string }>;
+  /** The terminal's current screen to replay; main owns the PTY (it starts with the surface). */
+  ptyAttach: (surfaceId: string) => Promise<{ replay: string; seq: number; exited: boolean; exitCode?: number }>;
   ptyWrite: (surfaceId: string, data: string) => void;
   ptyResize: (surfaceId: string, cols: number, rows: number) => void;
-  ptyKill: (surfaceId: string) => void;
-  onPtyData: (cb: (surfaceId: string, data: string) => void) => () => void;
+  /** `seq` numbers chunks per surface; a replay covers every chunk up to its own `seq`. */
+  onPtyData: (cb: (surfaceId: string, data: string, seq: number) => void) => () => void;
   onPtyExit: (cb: (surfaceId: string, exitCode: number) => void) => () => void;
 
   // Workspaces & Layout
@@ -97,12 +97,12 @@ const api: UnimuxApi = {
     return () => ipcRenderer.removeListener('mux:state', handler);
   },
 
-  ptySpawn: (opts) => ipcRenderer.invoke('pty:spawn', opts),
+  ptyAttach: (surfaceId) => ipcRenderer.invoke('pty:attach', surfaceId),
   ptyWrite: (surfaceId, data) => ipcRenderer.send('pty:write', surfaceId, data),
   ptyResize: (surfaceId, cols, rows) => ipcRenderer.send('pty:resize', surfaceId, cols, rows),
-  ptyKill: (surfaceId) => ipcRenderer.send('pty:kill', surfaceId),
   onPtyData: (cb) => {
-    const handler = (_: Electron.IpcRendererEvent, surfaceId: string, data: string) => cb(surfaceId, data);
+    const handler = (_: Electron.IpcRendererEvent, surfaceId: string, data: string, seq: number) =>
+      cb(surfaceId, data, seq);
     ipcRenderer.on('pty:data', handler);
     return () => ipcRenderer.removeListener('pty:data', handler);
   },

@@ -248,6 +248,11 @@ export const SettingsModal: React.FC = () => {
                 checked={settings.restoreSessionOnLaunch}
                 onChange={(v) => update({ restoreSessionOnLaunch: v })}
               />
+              <ToggleRow
+                label="Shell Integration (new terminals)"
+                checked={settings.shellIntegration}
+                onChange={(v) => update({ shellIntegration: v })}
+              />
             </div>
           </section>
 

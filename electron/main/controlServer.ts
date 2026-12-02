@@ -651,7 +651,7 @@ export class ControlServer {
         return {
           surfaceId: sid,
           lines,
-          content: this.pty.readScreen(sid, lines),
+          content: await this.pty.readScreen(sid, lines),
         };
       }
 

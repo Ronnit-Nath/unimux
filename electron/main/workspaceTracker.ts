@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
 import type { GitStatusInfo, WorkspaceMetadata } from '../../src/shared/types';
@@ -110,13 +110,28 @@ async function getListeningTcpPorts(): Promise<NetstatPort[]> {
   }
 }
 
-interface ProcessEntry {
+export interface ProcessEntry {
   pid: number;
   ppid: number;
   name: string;
 }
 
-async function getProcessTree(): Promise<ProcessEntry[]> {
+function parseProcessLines(stdout: string): ProcessEntry[] {
+  const entries: ProcessEntry[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.trim().split('|');
+    if (parts.length < 3) continue;
+    const pid = Number(parts[0]);
+    const ppid = Number(parts[1]);
+    if (Number.isFinite(pid) && Number.isFinite(ppid)) {
+      entries.push({ pid, ppid, name: parts.slice(2).join('|') });
+    }
+  }
+  return entries;
+}
+
+/** One-shot process table (fallback when the long-lived helper can't run). */
+async function getProcessTreeOnce(): Promise<ProcessEntry[]> {
   try {
     if (process.platform === 'win32') {
       const { stdout } = await execFileAsync(
@@ -129,18 +144,7 @@ async function getProcessTree(): Promise<ProcessEntry[]> {
         ],
         { timeout: 4000, windowsHide: true },
       );
-      const entries: ProcessEntry[] = [];
-      for (const line of stdout.split(/\r?\n/)) {
-        const parts = line.trim().split('|');
-        if (parts.length < 3) continue;
-        const pid = Number(parts[0]);
-        const ppid = Number(parts[1]);
-        const name = parts[2];
-        if (Number.isFinite(pid) && Number.isFinite(ppid)) {
-          entries.push({ pid, ppid, name });
-        }
-      }
-      return entries;
+      return parseProcessLines(stdout);
     }
 
     const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,comm='], { timeout: 2500 });
@@ -157,14 +161,225 @@ async function getProcessTree(): Promise<ProcessEntry[]> {
   }
 }
 
-function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { pids: Set<number>; leafName?: string } {
-  const childrenByParent = new Map<number, ProcessEntry[]>();
-  for (const entry of entries) {
-    const arr = childrenByParent.get(entry.ppid);
-    if (arr) arr.push(entry);
-    else childrenByParent.set(entry.ppid, [entry]);
+/**
+ * Windows helper: one hidden powershell.exe, started once, that compiles a tiny Toolhelp32
+ * snapshot class and prints the process table each time it reads a line on stdin. Much
+ * cheaper than starting powershell.exe and querying WMI on every poll.
+ */
+const HELPER_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class UnimuxProcs {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct PROCESSENTRY32W {
+    public uint dwSize; public uint cntUsage; public uint th32ProcessID; public IntPtr th32DefaultHeapID;
+    public uint th32ModuleID; public uint cntThreads; public uint th32ParentProcessID; public int pcPriClassBase;
+    public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+  }
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref PROCESSENTRY32W e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PROCESSENTRY32W e);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static string Snapshot() {
+    var sb = new StringBuilder();
+    IntPtr h = CreateToolhelp32Snapshot(2, 0);
+    if (h == new IntPtr(-1)) return "";
+    try {
+      var e = new PROCESSENTRY32W();
+      e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+      if (Process32FirstW(h, ref e)) {
+        do { sb.Append(e.th32ProcessID).Append('|').Append(e.th32ParentProcessID).Append('|').Append(e.szExeFile).Append('\\n'); }
+        while (Process32NextW(h, ref e));
+      }
+    } finally { CloseHandle(h); }
+    return sb.ToString();
+  }
+}
+'@
+[Console]::Out.WriteLine('READY')
+[Console]::Out.Flush()
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null -or $line -eq 'exit') { break }
+  [Console]::Out.Write([UnimuxProcs]::Snapshot())
+  [Console]::Out.WriteLine('END')
+  [Console]::Out.Flush()
+}
+`;
+
+const HELPER_TIMEOUT_MS = 8000;
+
+export class ProcessSnapshotter {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private ready: Promise<boolean> | null = null;
+  private buffer = '';
+  private waiting: ((lines: string | null) => void) | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private failed = false;
+
+  get helperPid(): number | undefined {
+    return this.child?.pid;
   }
 
+  snapshot(): Promise<ProcessEntry[]> {
+    const run = this.queue.then(() => this.snapshotNow());
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async snapshotNow(): Promise<ProcessEntry[]> {
+    if (process.platform !== 'win32' || this.failed) return getProcessTreeOnce();
+    if (!(await this.ensureHelper())) return getProcessTreeOnce();
+    const out = await new Promise<string | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.waiting = null;
+        resolve(null);
+      }, HELPER_TIMEOUT_MS);
+      this.waiting = (text) => {
+        clearTimeout(timer);
+        resolve(text);
+      };
+      this.child!.stdin.write('snap\n');
+    });
+    if (out === null) {
+      this.dispose();
+      return getProcessTreeOnce();
+    }
+    return parseProcessLines(out);
+  }
+
+  private ensureHelper(): Promise<boolean> {
+    if (this.child && this.ready) return this.ready;
+    const encoded = Buffer.from(HELPER_SCRIPT, 'utf16le').toString('base64');
+    const child = spawn(
+      'powershell.exe',
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    this.child = child;
+    this.buffer = '';
+    child.stderr.resume();
+    child.on('error', () => this.onHelperGone(child, true));
+    child.on('exit', () => this.onHelperGone(child, false));
+    // Don't keep the app (or a test run) alive just for the helper.
+    child.unref();
+    (child.stdin as unknown as { unref?: () => void }).unref?.();
+    (child.stdout as unknown as { unref?: () => void }).unref?.();
+    (child.stderr as unknown as { unref?: () => void }).unref?.();
+
+    this.ready = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.failed = true;
+        this.dispose();
+        resolve(false);
+      }, HELPER_TIMEOUT_MS * 2);
+      let started = false;
+      child.stdout.on('data', (chunk: Buffer) => {
+        this.buffer += chunk.toString('utf8');
+        if (!started) {
+          const nl = this.buffer.indexOf('READY');
+          if (nl === -1) return;
+          started = true;
+          clearTimeout(timer);
+          this.buffer = this.buffer.slice(this.buffer.indexOf('\n', nl) + 1);
+          resolve(true);
+        }
+        const end = this.buffer.indexOf('END\n') !== -1 ? this.buffer.indexOf('END\n') : this.buffer.indexOf('END\r\n');
+        if (end !== -1 && this.waiting) {
+          const text = this.buffer.slice(0, end);
+          this.buffer = '';
+          const w = this.waiting;
+          this.waiting = null;
+          w(text);
+        }
+      });
+      child.on('exit', () => {
+        clearTimeout(timer);
+        if (!started) {
+          // Add-Type blocked (e.g. constrained language mode): use the one-shot fallback.
+          this.failed = true;
+          resolve(false);
+        }
+      });
+    });
+    return this.ready;
+  }
+
+  private onHelperGone(child: ChildProcessWithoutNullStreams, error: boolean): void {
+    if (this.child !== child) return;
+    this.child = null;
+    this.ready = null;
+    if (error) this.failed = true;
+    const w = this.waiting;
+    this.waiting = null;
+    w?.(null);
+  }
+
+  dispose(): void {
+    const child = this.child;
+    this.child = null;
+    this.ready = null;
+    if (child) {
+      try {
+        child.stdin.end('exit\n');
+      } catch {
+        // already closed
+      }
+      child.kill();
+    }
+  }
+}
+
+function childrenByParent(entries: ProcessEntry[]): Map<number, ProcessEntry[]> {
+  const map = new Map<number, ProcessEntry[]>();
+  for (const entry of entries) {
+    const arr = map.get(entry.ppid);
+    if (arr) arr.push(entry);
+    else map.set(entry.ppid, [entry]);
+  }
+  return map;
+}
+
+const IGNORED_CHILDREN = new Set(['conhost.exe', 'openconsole.exe']);
+
+/** The deepest descendant of `rootPid` (the program in front), or undefined for the shell itself. */
+export function pickForeground(rootPid: number, entries: ProcessEntry[]): string | undefined {
+  const byParent = childrenByParent(entries);
+  let current = rootPid;
+  let name: string | undefined;
+  const seen = new Set<number>([rootPid]);
+  for (;;) {
+    const kids = (byParent.get(current) ?? []).filter(
+      (c) => !IGNORED_CHILDREN.has(c.name.toLowerCase()) && !seen.has(c.pid),
+    );
+    if (kids.length === 0) return name;
+    const next = kids[kids.length - 1];
+    seen.add(next.pid);
+    current = next.pid;
+    name = next.name.replace(/\.exe$/i, '');
+  }
+}
+
+/** Every 4th tick while all shells sit at a prompt; every tick otherwise. */
+const IDLE_POLL_EVERY = 4;
+
+/**
+ * With shell integration a shell at its prompt has no foreground program, so the process
+ * table only needs refreshing often while something runs (or a shell reports nothing).
+ * The occasional idle poll still catches background jobs that open ports.
+ */
+export function shouldPollProcessTree(phases: string[], tick: number): boolean {
+  if (phases.length === 0) return false;
+  if (phases.some((p) => p !== 'prompt')) return true;
+  return tick % IDLE_POLL_EVERY === 0;
+}
+
+function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { pids: Set<number>; leafName?: string } {
+  const byParent = childrenByParent(entries);
   const visited = new Set<number>();
   const queue = [...rootPids];
   let leafName: string | undefined;
@@ -173,12 +388,12 @@ function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { p
     const pid = queue.shift()!;
     if (visited.has(pid)) continue;
     visited.add(pid);
-    const children = childrenByParent.get(pid) ?? [];
+    const children = byParent.get(pid) ?? [];
     for (const child of children) {
       if (!visited.has(child.pid)) {
         queue.push(child.pid);
         // Ignore helper conhost.exe when reporting active foreground child process
-        if (child.name.toLowerCase() !== 'conhost.exe') {
+        if (!IGNORED_CHILDREN.has(child.name.toLowerCase())) {
           leafName = child.name.replace(/\.exe$/i, '');
         }
       }
@@ -188,7 +403,8 @@ function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { p
 }
 
 export async function collectWorkspaceMetadata(
-  workspaces: Array<{ id: string; cwd: string; rootPids: number[] }>,
+  workspaces: Array<{ id: string; cwd: string; surfaces: Array<{ surfaceId: string; pid: number }> }>,
+  procEntries: ProcessEntry[],
 ): Promise<Record<string, WorkspaceMetadata>> {
   const uniqueCwds = Array.from(new Set(workspaces.map((w) => w.cwd).filter(Boolean)));
   const gitByCwd = new Map<string, GitStatusInfo | undefined>();
@@ -199,24 +415,30 @@ export async function collectWorkspaceMetadata(
     }),
   );
 
-  const [listeningPorts, procEntries] = await Promise.all([
-    getListeningTcpPorts(),
-    getProcessTree(),
-  ]);
+  const listeningPorts = await getListeningTcpPorts();
 
   const result: Record<string, WorkspaceMetadata> = {};
   for (const ws of workspaces) {
-    const { pids, leafName } = collectDescendantPids(ws.rootPids, procEntries);
+    const { pids, leafName } = collectDescendantPids(
+      ws.surfaces.map((s) => s.pid),
+      procEntries,
+    );
     const portSet = new Set<number>();
     for (const lp of listeningPorts) {
       if (pids.has(lp.pid)) {
         portSet.add(lp.port);
       }
     }
+    const foreground: Record<string, string> = {};
+    for (const s of ws.surfaces) {
+      const name = pickForeground(s.pid, procEntries);
+      if (name) foreground[s.surfaceId] = name;
+    }
     result[ws.id] = {
       git: gitByCwd.get(ws.cwd),
       ports: Array.from(portSet).sort((a, b) => a - b),
       activeProcess: leafName,
+      ...(Object.keys(foreground).length > 0 ? { foreground } : {}),
     };
   }
 

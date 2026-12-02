@@ -73,8 +73,9 @@ export class SessionStore {
       for (const [id, surface] of Object.entries(raw.surfaces)) {
         if (surface && typeof surface === 'object' && (surface.type === 'terminal' || surface.type === 'browser')) {
           const restored = { ...surface, hasUnread: false } as Surface & { controlGranted?: boolean };
-          // Control grants are per run: a restored pane starts a new shell with a new token.
+          // Control grants and shell state are per run: a restored pane starts a new shell.
           delete restored.controlGranted;
+          delete (restored as { shell?: unknown }).shell;
           validSurfaces[id] = restored;
         }
       }

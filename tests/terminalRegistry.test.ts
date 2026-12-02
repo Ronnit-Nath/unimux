@@ -34,7 +34,7 @@ const unimux = {
   onPtyData: vi.fn(),
   onPtyExit: vi.fn(),
   ptyWrite: vi.fn(),
-  ptySpawn: vi.fn(async () => ({ pid: 1, cwd: '', shellName: 'sh', history: '' })),
+  ptyAttach: vi.fn(async () => ({ replay: '', seq: 0, exited: false })),
 };
 const clipboardText = 'echo one\r\necho two\n';
 
@@ -50,7 +50,7 @@ beforeAll(async () => {
 describe('terminal paste', () => {
   it('goes through xterm paste() so bracketed paste mode and newline handling apply', async () => {
     const surface: TerminalSurface = { id: 'surf_1', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
-    registry.getOrCreate(surface, 'ws_1', 'pane_1', {} as AppSettings, { terminal: {} } as ThemePalette);
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
     const term = terminals.at(-1)!;
 
     await registry.pasteFromClipboard('surf_1');
@@ -107,7 +107,7 @@ describe('terminal key handler', () => {
 
   it('skips exactly the keys main intercepts as app shortcuts, so no key is half of each', () => {
     const surface: TerminalSurface = { id: 'surf_keys', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
-    registry.getOrCreate(surface, 'ws_1', 'pane_1', {} as AppSettings, { terminal: {} } as ThemePalette);
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
     const handler = terminals.at(-1)!.keyHandler!;
     const map = buildShortcutMap();
 
@@ -126,7 +126,7 @@ describe('terminal key handler', () => {
 
   it('follows rebound keys from settings: the old key reaches the terminal, the new one does not', () => {
     const surface: TerminalSurface = { id: 'surf_rebind', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
-    registry.getOrCreate(surface, 'ws_1', 'pane_1', {} as AppSettings, { terminal: {} } as ThemePalette);
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
     const handler = terminals.at(-1)!.keyHandler!;
     const ctrlD = keydown({ key: 'd', code: 'KeyD', ctrl: true, shift: false, alt: false });
     const altShiftD = keydown({ key: 'D', code: 'KeyD', ctrl: false, shift: true, alt: true });
@@ -141,5 +141,34 @@ describe('terminal key handler', () => {
 
     registry.updateSettingsAndTheme({ shortcuts: {} } as unknown as AppSettings, { terminal: {} } as ThemePalette);
     expect(handler(ctrlD)).toBe(false);
+  });
+});
+
+describe('attaching to a PTY main already runs (A4)', () => {
+  it('never spawns; writes the replay once, then only chunks newer than it, in order', async () => {
+    let resolveAttach!: (v: { replay: string; seq: number; exited: boolean }) => void;
+    unimux.ptyAttach.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveAttach = resolve)) as never,
+    );
+    const surface: TerminalSurface = { id: 'surf_attach', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
+    const term = terminals.at(-1)!;
+    expect(unimux.ptyAttach).toHaveBeenLastCalledWith('surf_attach');
+    expect(unimux).not.toHaveProperty('ptySpawn');
+
+    const onData = unimux.onPtyData.mock.calls[0][0] as (sid: string, data: string, seq: number) => void;
+    // Chunks that arrive while the replay is on its way: 4 and 5 are already in it, 6 isn't.
+    onData('surf_attach', 'four', 4);
+    onData('surf_attach', 'five', 5);
+    onData('surf_attach', 'six', 6);
+    expect(term.write).not.toHaveBeenCalled();
+
+    resolveAttach({ replay: 'SCREEN', seq: 5, exited: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(term.write.mock.calls.map((c) => c[0])).toEqual(['SCREEN', 'six']);
+
+    onData('surf_attach', 'five-again', 5); // late duplicate
+    onData('surf_attach', 'seven', 7);
+    expect(term.write.mock.calls.map((c) => c[0])).toEqual(['SCREEN', 'six', 'seven']);
   });
 });

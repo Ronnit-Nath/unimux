@@ -314,6 +314,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   confirmCloseRunningPane: false,
   restoreSessionOnLaunch: true,
+  shellIntegration: true,
   shortcuts: {},
 };
 

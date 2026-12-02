@@ -1,5 +1,11 @@
+export type ShellMark = 'prompt-start' | 'prompt-end' | 'command-start' | 'command-finished';
+
 export interface OscEvent {
-  type: 'title' | 'cwd' | 'notify' | 'progress' | 'bell';
+  type: 'title' | 'cwd' | 'notify' | 'progress' | 'bell' | 'shell';
+  /** Shell integration (OSC 133 / 633) marker, for type 'shell'. */
+  mark?: ShellMark;
+  /** Exit code reported with 'command-finished', when the shell knows it. */
+  exitCode?: number;
   title?: string;
   body?: string;
   cwd?: string;
@@ -103,6 +109,10 @@ export class OscStreamParser {
     const code = payload.slice(0, semiIdx);
     const rest = payload.slice(semiIdx + 1);
 
+    if (code === '133' || code === '633') {
+      return parseShellIntegration(code, rest);
+    }
+
     if (code === '0' || code === '2') {
       const title = rest.trim();
       if (!title) return null;
@@ -185,6 +195,33 @@ export class OscStreamParser {
 
     return null;
   }
+}
+
+const SHELL_MARKS: Record<string, ShellMark> = {
+  A: 'prompt-start',
+  B: 'prompt-end',
+  C: 'command-start',
+  D: 'command-finished',
+};
+
+/**
+ * FinalTerm / VS Code shell integration: OSC 133;A|B|C|D[;exit] and OSC 633 (same letters,
+ * plus 633;P;Cwd=<path>). Command lines (633;E) are deliberately not kept.
+ */
+function parseShellIntegration(code: string, rest: string): OscEvent | null {
+  const parts = rest.split(';');
+  const letter = parts[0];
+  if (code === '633' && letter === 'P') {
+    const prop = parts.slice(1).join(';');
+    if (prop.startsWith('Cwd=') && prop.length > 4) return { type: 'cwd', cwd: prop.slice(4) };
+    return null;
+  }
+  const mark = SHELL_MARKS[letter];
+  if (!mark) return null;
+  if (mark === 'command-finished' && parts[1] !== undefined && /^-?\d+$/.test(parts[1])) {
+    return { type: 'shell', mark, exitCode: Number(parts[1]) };
+  }
+  return { type: 'shell', mark };
 }
 
 const ANSI_REGEX =

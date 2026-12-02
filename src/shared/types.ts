@@ -19,6 +19,11 @@ export interface TerminalSurface {
    * app's UI, never through update-surface, and not restored from a saved session.
    */
   controlGranted?: boolean;
+  /**
+   * From shell integration (OSC 133): whether the shell is at its prompt or running a command,
+   * and the last finished command's exit code. Absent until the shell reports. Not saved.
+   */
+  shell?: { phase: 'prompt' | 'running'; lastExitCode?: number; changedAt: number };
   createdAt: number;
 }
 
@@ -89,6 +94,8 @@ export interface WorkspaceMetadata {
   git?: GitStatusInfo;
   ports: number[];
   activeProcess?: string;
+  /** Foreground process name per terminal surface (absent while the shell itself is in front). */
+  foreground?: Record<string, string>;
 }
 
 export interface Workspace {
@@ -147,6 +154,8 @@ export interface AppSettings {
   sidebarCollapsed: boolean;
   confirmCloseRunningPane: boolean;
   restoreSessionOnLaunch: boolean;
+  /** Inject OSC 133 prompt/command markers into PowerShell, Git Bash and cmd (A4). */
+  shellIntegration: boolean;
   /** Per-action key overrides (see src/shared/shortcuts.ts). `[]` unbinds an action. */
   shortcuts: Record<string, string[]>;
 }
@@ -216,8 +225,8 @@ export interface PtySpawnOptions {
   paneId: string;
   cwd?: string;
   shellProfileId?: string;
-  cols: number;
-  rows: number;
+  cols?: number;
+  rows?: number;
 }
 
 export interface BrowserBridgeRequest {

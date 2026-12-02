@@ -181,6 +181,8 @@ export class MuxStateManager extends EventEmitter {
   }
 
   setMetadata(nextMetadata: Record<string, WorkspaceMetadata>): void {
+    // Polled every few seconds; don't broadcast a full snapshot when nothing changed.
+    if (JSON.stringify(nextMetadata) === JSON.stringify(this.metadata)) return;
     this.metadata = nextMetadata;
     this.emit('changed', this.getSnapshot());
   }

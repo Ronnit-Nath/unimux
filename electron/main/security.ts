@@ -182,19 +182,6 @@ const surfaceType = opt(oneOf('terminal', 'browser'));
 export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'mux:get-state': [],
   'pty:attach': [id],
-  'pty:spawn': [
-    req(
-      shape({
-        surfaceId: id,
-        workspaceId: id,
-        paneId: id,
-        cwd: opt(str(4096)),
-        shellProfileId: opt(str(128)),
-        cols: req(int(1, 2000)),
-        rows: req(int(1, 1000)),
-      }),
-    ),
-  ],
   'pty:write': [id, req(str(4 * 1024 * 1024))],
   'pty:resize': [id, req(int(1, 2000)), req(int(1, 1000))],
   'pty:kill': [id],

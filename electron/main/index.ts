@@ -19,7 +19,6 @@ import type {
   BrowserBridgeRequest,
   BrowserBridgeResponse,
   FocusDirection,
-  PtySpawnOptions,
   SplitOrientation,
 } from '../../src/shared/types';
 import { ControlAuth } from './controlAuth';
@@ -44,7 +43,14 @@ import { SessionStore } from './sessionStore';
 import { ShortcutRouter } from './shortcutRouter';
 import { appMenuTemplate } from './appMenu';
 import { detectShellProfiles } from './shellProfiles';
-import { collectWorkspaceMetadata } from './workspaceTracker';
+import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from './shellIntegration';
+import { wireSurfacesToPtys } from './surfaceLifecycle';
+import {
+  ProcessSnapshotter,
+  collectWorkspaceMetadata,
+  shouldPollProcessTree,
+  type ProcessEntry,
+} from './workspaceTracker';
 
 let mainWindow: BrowserWindow | null = null;
 let muxState: MuxStateManager | null = null;
@@ -54,6 +60,7 @@ let controlFilePath: string | null = null;
 let rendererTarget: RendererTarget | null = null;
 
 const ptyManager = new PtyManager();
+const processSnapshotter = new ProcessSnapshotter();
 const shortcutRouter = new ShortcutRouter();
 const pendingBrowserRequests = new Map<
   string,
@@ -302,11 +309,8 @@ function ipcOn(channel: string, fn: IpcFn): void {
 function registerIpcHandlers(): void {
   ipcHandle('mux:get-state', () => muxState!.getSnapshot());
 
-  ipcHandle('pty:spawn', (opts: PtySpawnOptions) => {
-    const info = ptyManager.spawn(opts);
-    const history = ptyManager.getRawHistory(opts.surfaceId);
-    return { ...info, history };
-  });
+  // Main starts PTYs (wireSurfacesToPtys); a mounting terminal only attaches to its screen.
+  ipcHandle('pty:attach', (surfaceId: string) => ptyManager.attach(surfaceId));
 
   ipcOn('pty:write', (surfaceId: string, data: string) => {
     ptyManager.write(surfaceId, data);
@@ -314,10 +318,6 @@ function registerIpcHandlers(): void {
 
   ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
     ptyManager.resize(surfaceId, cols, rows);
-  });
-
-  ipcOn('pty:kill', (surfaceId: string) => {
-    ptyManager.kill(surfaceId);
   });
 
   ipcHandle('mux:create-workspace', (opts) => {
@@ -464,6 +464,7 @@ function registerIpcHandlers(): void {
   ipcHandle('mux:update-settings', (patch: Partial<AppSettings>) => {
     const updated = muxState!.updateSettings(patch);
     ptyManager.setDefaultShellId(updated.defaultShellId);
+    ptyManager.setShellIntegrationEnabled(updated.shellIntegration);
     shortcutRouter.setOverrides(updated.shortcuts);
     return updated;
   });
@@ -503,8 +504,21 @@ function registerIpcHandlers(): void {
 }
 
 function wirePtyEvents(): void {
-  ptyManager.on('data', (surfaceId: string, data: string) => {
-    sendToRenderer('pty:data', surfaceId, data);
+  ptyManager.on('data', (surfaceId: string, data: string, seq: number) => {
+    sendToRenderer('pty:data', surfaceId, data, seq);
+  });
+
+  ptyManager.on('shell', (surfaceId: string, change: ShellChange) => {
+    const surface = muxState?.getSurface(surfaceId);
+    if (!surface || surface.type !== 'terminal') return;
+    const lastExitCode = change.exitCode ?? surface.shell?.lastExitCode;
+    muxState!.updateSurface(surfaceId, {
+      shell: {
+        phase: change.phase,
+        ...(lastExitCode === undefined ? {} : { lastExitCode }),
+        changedAt: Date.now(),
+      },
+    });
   });
 
   ptyManager.on('exit', (surfaceId: string, exitCode: number) => {
@@ -553,18 +567,26 @@ function wirePtyEvents(): void {
 }
 
 function startMetadataPolling(): void {
+  let tick = 0;
+  let processes: ProcessEntry[] = [];
+  let running = false;
   const refresh = async () => {
-    if (!muxState) return;
+    if (!muxState || running) return;
+    running = true;
     try {
       const workspaces = muxState.getWorkspaces().map((ws) => ({
         id: ws.id,
         cwd: ws.cwd,
-        rootPids: ptyManager.getWorkspacePids(collectSurfaceIds(ws.root)),
+        surfaces: ptyManager.getSurfacePids(collectSurfaceIds(ws.root)),
       }));
-      const meta = await collectWorkspaceMetadata(workspaces);
-      muxState.setMetadata(meta);
+      // Shells idle at their prompt have nothing in front: refresh the process table rarely.
+      const phases = workspaces.flatMap((w) => w.surfaces.map((s) => ptyManager.getShellPhase(s.surfaceId)));
+      if (shouldPollProcessTree(phases, tick++)) processes = await processSnapshotter.snapshot();
+      muxState.setMetadata(await collectWorkspaceMetadata(workspaces, processes));
     } catch {
       // Ignore polling error
+    } finally {
+      running = false;
     }
   };
 
@@ -627,11 +649,12 @@ app.whenReady().then(async () => {
     shellProfiles,
     defaultShellId: muxState.getSettings().defaultShellId,
     auth: controlAuth,
+    shellIntegration: {
+      enabled: muxState.getSettings().shellIntegration,
+      scriptsDir: path.join(projectRoot, SHELL_INTEGRATION_DIR_NAME),
+    },
   });
-
-  muxState.on('changed', (snapshot) => {
-    sendToRenderer('mux:state', snapshot);
-  });
+  wirePtyEvents();
 
   await controlServer.start();
   // Lets the CLI run outside Unimux find the pipe; holds the app credential (user-only file).
@@ -641,8 +664,13 @@ app.whenReady().then(async () => {
   } catch {
     controlFilePath = null;
   }
+  // Shells start once the pipe is up. Subscribed before the renderer forwarder, so every
+  // terminal surface has its PTY by the time the renderer hears about it.
+  wireSurfacesToPtys(muxState, ptyManager);
+  muxState.on('changed', (snapshot) => {
+    sendToRenderer('mux:state', snapshot);
+  });
   registerIpcHandlers();
-  wirePtyEvents();
   createWindow();
   startMetadataPolling();
 
@@ -653,6 +681,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   if (metadataTimer) clearInterval(metadataTimer);
+  processSnapshotter.dispose();
   muxState?.flushSave();
   controlServer?.stop();
   if (controlFilePath) removeControlFile(controlFilePath, process.pid);

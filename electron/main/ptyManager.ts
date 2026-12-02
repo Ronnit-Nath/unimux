@@ -4,7 +4,9 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import * as pty from '@lydell/node-pty';
 import type { IPty } from '@lydell/node-pty';
-import { OscStreamParser, stripAnsi, type OscEvent } from './oscParser';
+import { OscStreamParser, type OscEvent } from './oscParser';
+import { ScreenModel } from './screenModel';
+import { ShellTracker, applyShellIntegration, type ShellPhase } from './shellIntegration';
 import { resolveShellProfile } from './shellProfiles';
 import type { PtySpawnOptions, ShellProfile } from '../../src/shared/types';
 
@@ -14,15 +16,18 @@ interface ManagedPty {
   paneId: string;
   process: IPty;
   oscParser: OscStreamParser;
+  screen: ScreenModel;
+  shell: ShellTracker;
   cwd: string;
-  screenLines: string[];
-  partialLine: string;
-  rawHistory: string;
   lastActivityAt: number;
   exited: boolean;
+  exitCode?: number;
 }
 
-const MAX_SCREEN_LINES = 2500;
+/** Scrollback kept by main's screen model (the renderer keeps its own, per settings). */
+const SCREEN_SCROLLBACK = 5000;
+const DEFAULT_COLS = 80;
+const DEFAULT_ROWS = 24;
 
 export interface PaneTokenIssuer {
   issuePaneToken(surfaceId: string): string;
@@ -68,8 +73,33 @@ export function buildPtyEnv(
   if (opts.token) env.UNIMUX_TOKEN = opts.token;
   return env;
 }
-const MAX_RAW_HISTORY = 128 * 1024;
 
+/** What main needs to start a terminal surface's shell (see surfaceLifecycle.ts). */
+export interface TerminalSpawnEntry {
+  surfaceId: string;
+  workspaceId: string;
+  paneId: string;
+  cwd?: string;
+  shellProfileId?: string;
+}
+
+export interface AttachResult {
+  /** Serialized screen + scrollback to write into a fresh xterm. */
+  replay: string;
+  /** Live `pty:data` chunks with seq <= this are already in `replay`. */
+  seq: number;
+  exited: boolean;
+  exitCode?: number;
+}
+
+/**
+ * Owns one PTY per terminal surface. Main starts them when surfaces are created
+ * (wireSurfacesToPtys), keeps an accurate screen per terminal (ScreenModel) and tracks the
+ * shell's command lifecycle from OSC 133 markers. Events:
+ *   'data'  (surfaceId, data, seq)    'exit' (surfaceId, exitCode, signal)
+ *   'osc'   (surfaceId, workspaceId, OscEvent)
+ *   'shell' (surfaceId, ShellChange)
+ */
 export class PtyManager extends EventEmitter {
   private ptys = new Map<string, ManagedPty>();
   private socketPath = '';
@@ -77,6 +107,7 @@ export class PtyManager extends EventEmitter {
   private shellProfiles: ShellProfile[] = [];
   private defaultShellId = 'auto';
   private auth: PaneTokenIssuer | null = null;
+  private shellIntegration = { enabled: false, scriptsDir: '' };
 
   configure(opts: {
     socketPath: string;
@@ -85,16 +116,24 @@ export class PtyManager extends EventEmitter {
     defaultShellId: string;
     /** Issues each pane's UNIMUX_TOKEN; revoked when the surface is killed. */
     auth?: PaneTokenIssuer;
+    /** Inject OSC 133 markers into supported shells (scripts in `scriptsDir`). */
+    shellIntegration?: { enabled: boolean; scriptsDir: string };
   }): void {
     this.auth = opts.auth ?? null;
     this.socketPath = opts.socketPath;
     this.binDir = opts.binDir;
     this.shellProfiles = opts.shellProfiles;
     this.defaultShellId = opts.defaultShellId;
+    this.shellIntegration = opts.shellIntegration ?? { enabled: false, scriptsDir: '' };
   }
 
   setDefaultShellId(defaultShellId: string): void {
     this.defaultShellId = defaultShellId;
+  }
+
+  /** Applies to shells started from now on. */
+  setShellIntegrationEnabled(enabled: boolean): void {
+    this.shellIntegration = { ...this.shellIntegration, enabled };
   }
 
   spawn(opts: PtySpawnOptions): { pid: number; cwd: string; shellName: string } {
@@ -106,6 +145,7 @@ export class PtyManager extends EventEmitter {
         shellName: existing.process.process,
       };
     }
+    existing?.screen.dispose();
 
     const profile = resolveShellProfile(
       this.shellProfiles,
@@ -114,7 +154,7 @@ export class PtyManager extends EventEmitter {
     );
 
     const requestedCwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
-    const env = buildPtyEnv(process.env, {
+    const baseEnv = buildPtyEnv(process.env, {
       socketPath: this.socketPath,
       binDir: this.binDir,
       workspaceId: opts.workspaceId,
@@ -122,13 +162,16 @@ export class PtyManager extends EventEmitter {
       surfaceId: opts.surfaceId,
       token: this.auth?.issuePaneToken(opts.surfaceId),
     });
+    const launch = applyShellIntegration(profile, { ...this.shellIntegration, env: baseEnv });
 
-    const proc = pty.spawn(profile.executable, profile.args, {
+    const cols = Math.max(10, opts.cols || DEFAULT_COLS);
+    const rows = Math.max(4, opts.rows || DEFAULT_ROWS);
+    const proc = pty.spawn(launch.executable, launch.args, {
       name: 'xterm-256color',
-      cols: Math.max(10, opts.cols || 80),
-      rows: Math.max(4, opts.rows || 24),
+      cols,
+      rows,
       cwd: requestedCwd,
-      env,
+      env: launch.env,
     });
 
     const managed: ManagedPty = {
@@ -137,10 +180,9 @@ export class PtyManager extends EventEmitter {
       paneId: opts.paneId,
       process: proc,
       oscParser: new OscStreamParser(),
+      screen: new ScreenModel({ cols, rows, scrollback: SCREEN_SCROLLBACK }),
+      shell: new ShellTracker(),
       cwd: requestedCwd,
-      screenLines: [],
-      partialLine: '',
-      rawHistory: '',
       lastActivityAt: Date.now(),
       exited: false,
     };
@@ -148,19 +190,25 @@ export class PtyManager extends EventEmitter {
     this.ptys.set(opts.surfaceId, managed);
 
     proc.onData((data: string) => {
+      if (this.ptys.get(opts.surfaceId) !== managed) return;
       managed.lastActivityAt = Date.now();
-      this.appendToBuffers(managed, data);
+      managed.screen.write(data);
 
-      const events = managed.oscParser.push(data);
-      for (const ev of events) {
+      for (const ev of managed.oscParser.push(data)) {
         this.handleOscEvent(managed, ev);
       }
 
-      this.emit('data', opts.surfaceId, data);
+      this.emit('data', opts.surfaceId, data, managed.screen.seq);
     });
 
     proc.onExit(({ exitCode, signal }) => {
       managed.exited = true;
+      managed.exitCode = exitCode;
+      if (this.ptys.get(opts.surfaceId) !== managed) return;
+      // Part of the screen, so a renderer attaching later sees it too.
+      const notice = `\r\n\x1b[90m[Process exited with code ${exitCode}]\x1b[0m\r\n`;
+      managed.screen.write(notice);
+      this.emit('data', opts.surfaceId, notice, managed.screen.seq);
       this.emit('exit', opts.surfaceId, exitCode, signal);
     });
 
@@ -171,39 +219,42 @@ export class PtyManager extends EventEmitter {
     };
   }
 
-  private appendToBuffers(managed: ManagedPty, data: string): void {
-    managed.rawHistory += data;
-    if (managed.rawHistory.length > MAX_RAW_HISTORY) {
-      managed.rawHistory = managed.rawHistory.slice(-MAX_RAW_HISTORY);
-    }
-
-    const plain = stripAnsi(data);
-    if (!plain) return;
-
-    const combined = managed.partialLine + plain;
-    const parts = combined.split('\n');
-    managed.partialLine = parts.pop() ?? '';
-    if (parts.length > 0) {
-      managed.screenLines.push(...parts);
-      if (managed.screenLines.length > MAX_SCREEN_LINES) {
-        managed.screenLines.splice(0, managed.screenLines.length - MAX_SCREEN_LINES);
-      }
-    }
-  }
-
   private handleOscEvent(managed: ManagedPty, ev: OscEvent): void {
     if (ev.type === 'cwd' && ev.cwd) {
       managed.cwd = ev.cwd;
     }
+    const change = managed.shell.push(ev);
+    if (change) this.emit('shell', managed.surfaceId, change);
     this.emit('osc', managed.surfaceId, managed.workspaceId, ev);
   }
 
-  updateSurfaceLocation(surfaceId: string, workspaceId: string, paneId: string): void {
-    const managed = this.ptys.get(surfaceId);
-    if (managed) {
-      managed.workspaceId = workspaceId;
-      managed.paneId = paneId;
+  /**
+   * Start a PTY for every listed terminal surface that has none, and kill PTYs whose
+   * surface is gone. Exited PTYs are kept (their output stays visible).
+   */
+  reconcile(entries: TerminalSpawnEntry[]): void {
+    const wanted = new Set<string>();
+    for (const entry of entries) {
+      wanted.add(entry.surfaceId);
+      const managed = this.ptys.get(entry.surfaceId);
+      if (managed) {
+        managed.workspaceId = entry.workspaceId;
+        managed.paneId = entry.paneId;
+        continue;
+      }
+      try {
+        this.spawn({ ...entry, cols: DEFAULT_COLS, rows: DEFAULT_ROWS });
+      } catch (err) {
+        this.emit('spawn-error', entry.surfaceId, err);
+      }
     }
+    for (const surfaceId of Array.from(this.ptys.keys())) {
+      if (!wanted.has(surfaceId)) this.kill(surfaceId);
+    }
+  }
+
+  has(surfaceId: string): boolean {
+    return this.ptys.has(surfaceId);
   }
 
   write(surfaceId: string, data: string): boolean {
@@ -220,6 +271,7 @@ export class PtyManager extends EventEmitter {
     const safeRows = Math.max(4, Math.floor(rows));
     try {
       managed.process.resize(safeCols, safeRows);
+      managed.screen.resize(safeCols, safeRows);
     } catch {
       // Ignore resize race during process teardown
     }
@@ -230,6 +282,7 @@ export class PtyManager extends EventEmitter {
     const managed = this.ptys.get(surfaceId);
     if (!managed) return;
     this.ptys.delete(surfaceId);
+    managed.screen.dispose();
     if (!managed.exited) {
       try {
         managed.process.kill();
@@ -251,18 +304,24 @@ export class PtyManager extends EventEmitter {
     return managed.process.pid;
   }
 
-  getRawHistory(surfaceId: string): string {
-    return this.ptys.get(surfaceId)?.rawHistory ?? '';
+  /** The current screen for a renderer that (re)mounts this terminal. */
+  async attach(surfaceId: string): Promise<AttachResult> {
+    const managed = this.ptys.get(surfaceId);
+    if (!managed) return { replay: '', seq: 0, exited: true };
+    const { replay, seq } = await managed.screen.snapshot();
+    return { replay, seq, exited: managed.exited, exitCode: managed.exitCode };
   }
 
-  readScreen(surfaceId: string, lines = 80): string {
+  /** Plain text of the last `lines` lines, as the terminal shows them. */
+  async readScreen(surfaceId: string, lines = 80): Promise<string> {
     const managed = this.ptys.get(surfaceId);
     if (!managed) return '';
-    const allLines = managed.partialLine
-      ? [...managed.screenLines, managed.partialLine]
-      : managed.screenLines;
-    const count = Math.max(1, Math.min(MAX_SCREEN_LINES, lines));
-    return allLines.slice(-count).join('\n');
+    return managed.screen.readScreen(Math.max(1, Math.min(SCREEN_SCROLLBACK, lines)));
+  }
+
+  /** From shell integration: 'prompt', 'running', or 'unknown' (no markers seen). */
+  getShellPhase(surfaceId: string): ShellPhase {
+    return this.ptys.get(surfaceId)?.shell.phase ?? 'unknown';
   }
 
   isRunning(surfaceId: string): boolean {
@@ -271,11 +330,15 @@ export class PtyManager extends EventEmitter {
   }
 
   getWorkspacePids(surfaceIds: string[]): number[] {
-    const pids: number[] = [];
-    for (const id of surfaceIds) {
-      const pid = this.getPid(id);
-      if (pid) pids.push(pid);
+    return this.getSurfacePids(surfaceIds).map((s) => s.pid);
+  }
+
+  getSurfacePids(surfaceIds: string[]): Array<{ surfaceId: string; pid: number }> {
+    const out: Array<{ surfaceId: string; pid: number }> = [];
+    for (const surfaceId of surfaceIds) {
+      const pid = this.getPid(surfaceId);
+      if (pid) out.push({ surfaceId, pid });
     }
-    return pids;
+    return out;
   }
 }

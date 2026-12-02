@@ -15,7 +15,13 @@ interface TerminalEntry {
   webglAddon: WebglAddon | null;
   hostEl: HTMLDivElement;
   opened: boolean;
-  ptySpawned: boolean;
+  /**
+   * 'pending' while waiting for main's replay: live chunks are buffered, then those already
+   * in the replay (seq <= replaySeq) are dropped.
+   */
+  attach: 'none' | 'pending' | 'done';
+  replaySeq: number;
+  pendingChunks: Array<{ data: string; seq: number }>;
   resizeTimer: number | null;
   lastCols: number;
   lastRows: number;
@@ -29,17 +35,14 @@ class TerminalRegistry {
   private shortcutOverrides: AppSettings['shortcuts'] | undefined;
 
   constructor() {
-    window.unimux.onPtyData((surfaceId, data) => {
+    // Main writes the "[Process exited ...]" notice into the stream itself.
+    window.unimux.onPtyData((surfaceId, data, seq) => {
       const entry = this.entries.get(surfaceId);
-      if (entry) {
+      if (!entry) return; // not mounted: the replay on attach will include it
+      if (entry.attach === 'pending') {
+        entry.pendingChunks.push({ data, seq });
+      } else if (seq > entry.replaySeq) {
         entry.terminal.write(data);
-      }
-    });
-
-    window.unimux.onPtyExit((surfaceId, exitCode) => {
-      const entry = this.entries.get(surfaceId);
-      if (entry) {
-        entry.terminal.writeln(`\r\n\x1b[90m[Process exited with code ${exitCode}]\x1b[0m`);
       }
     });
   }
@@ -48,13 +51,7 @@ class TerminalRegistry {
     this.onLinkClick = handler;
   }
 
-  getOrCreate(
-    surface: TerminalSurface,
-    workspaceId: string,
-    paneId: string,
-    settings: AppSettings,
-    theme: ThemePalette,
-  ): TerminalEntry {
+  getOrCreate(surface: TerminalSurface, settings: AppSettings, theme: ThemePalette): TerminalEntry {
     this.currentSettings = settings;
     const existing = this.entries.get(surface.id);
     if (existing) {
@@ -159,53 +156,46 @@ class TerminalRegistry {
       webglAddon: null,
       hostEl,
       opened: false,
-      ptySpawned: false,
+      attach: 'none',
+      replaySeq: 0,
+      pendingChunks: [],
       resizeTimer: null,
       lastCols: 80,
       lastRows: 24,
     };
 
     this.entries.set(surface.id, entry);
-    void this.ensurePtySpawned(entry, surface, workspaceId, paneId);
+    void this.attachToPty(entry);
     return entry;
   }
 
-  private async ensurePtySpawned(
-    entry: TerminalEntry,
-    surface: TerminalSurface,
-    workspaceId: string,
-    paneId: string,
-  ): Promise<void> {
-    if (entry.ptySpawned) return;
-    entry.ptySpawned = true;
+  /** Main already runs this terminal's PTY; fetch its screen, then follow live output. */
+  private async attachToPty(entry: TerminalEntry): Promise<void> {
+    if (entry.attach !== 'none') return;
+    entry.attach = 'pending';
     try {
-      const result = await window.unimux.ptySpawn({
-        surfaceId: surface.id,
-        workspaceId,
-        paneId,
-        cwd: surface.cwd,
-        shellProfileId: surface.shellProfileId,
-        cols: entry.lastCols,
-        rows: entry.lastRows,
-      });
-      if (result.history) {
-        entry.terminal.write(result.history);
-      }
+      const { replay, seq } = await window.unimux.ptyAttach(entry.surfaceId);
+      if (this.entries.get(entry.surfaceId) !== entry) return;
+      if (replay) entry.terminal.write(replay);
+      entry.replaySeq = seq;
     } catch {
-      entry.ptySpawned = false;
+      // Main unreachable: show live output from now on.
     }
+    entry.attach = 'done';
+    for (const chunk of entry.pendingChunks) {
+      if (chunk.seq > entry.replaySeq) entry.terminal.write(chunk.data);
+    }
+    entry.pendingChunks = [];
   }
 
   attach(
     surface: TerminalSurface,
-    workspaceId: string,
-    paneId: string,
     containerEl: HTMLElement,
     settings: AppSettings,
     theme: ThemePalette,
     shouldFocus: boolean,
   ): void {
-    const entry = this.getOrCreate(surface, workspaceId, paneId, settings, theme);
+    const entry = this.getOrCreate(surface, settings, theme);
     if (entry.hostEl.parentElement !== containerEl) {
       containerEl.innerHTML = '';
       containerEl.appendChild(entry.hostEl);

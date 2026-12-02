@@ -53,7 +53,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - CLI `browser eval` off by default. Enable per session with a confirm dialog showing the script.
   - Check: go through Electron's security checklist and list each item as pass or fail.
 
-- [ ] **A4. Screen model + shell integration** (before Phase B)
+- [x] **A4. Screen model + shell integration** (before Phase B)
   - Main spawns PTYs when a surface is created (not the renderer on mount), so CLI-created panes accept input immediately.
   - Keep an accurate screen per terminal with `@xterm/headless` in main (later moves into the host). `read-screen`, replay on attach, prompt detection (B1), quick reply (E2) and search (E5) all use it.
   - Shell integration: inject OSC 133/633 prompt and command-finished markers (with exit codes) for pwsh, powershell, Git Bash and cmd where possible. Gives command start/end and real exit codes of agents run from the shell.
