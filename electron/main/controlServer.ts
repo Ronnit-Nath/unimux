@@ -1,5 +1,8 @@
-import net from 'node:net';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import {
   collectPanes,
   collectSurfaceIds,
@@ -10,12 +13,24 @@ import {
 import type {
   BrowserBridgeRequest,
   BrowserBridgeResponse,
-  ControlRequest,
-  ControlResponse,
   FocusDirection,
   SplitOrientation,
   Workspace,
 } from '../../src/shared/types';
+import { ControlAuth, type ControlRole } from './controlAuth';
+import {
+  ControlCommandError,
+  DEFAULT_RATE_LIMIT,
+  HELLO_TIMEOUT_MS,
+  LineReader,
+  MAX_CONNECTIONS,
+  MAX_MESSAGE_BYTES,
+  RateLimiter,
+  SUPPORTED_PROTOCOLS,
+  type ControlErrorCode,
+  type HelloReply,
+  type ResponseMessage,
+} from './controlProtocol';
 import type { MuxStateManager } from './muxState';
 import type { PtyManager } from './ptyManager';
 
@@ -26,6 +41,8 @@ export interface ResolvedTarget {
   /** How the target was chosen; see ControlServer.resolveTarget. */
   via: 'surface' | 'pane' | 'workspace' | 'caller' | 'active';
 }
+
+const SERVER_VERSION = '1.0.0';
 
 const SPECIAL_KEYS: Record<string, string> = {
   enter: '\r',
@@ -56,63 +73,131 @@ export interface ControlServerHooks {
   onBrowserBridge: (req: BrowserBridgeRequest) => Promise<BrowserBridgeResponse>;
 }
 
-export function getControlSocketPaths(): { socketPath: string; aliasSocketPath: string } {
-  if (process.platform === 'win32') {
-    return {
-      socketPath: `\\\\.\\pipe\\unimux-${process.pid}`,
-      aliasSocketPath: `\\\\.\\pipe\\unimux`,
-    };
-  }
-  return {
-    socketPath: `/tmp/unimux-${process.pid}.sock`,
-    aliasSocketPath: `/tmp/unimux.sock`,
-  };
+export interface ControlServerOptions {
+  auth?: ControlAuth;
+  /** Defaults to a fresh createControlSocketPath(). */
+  socketPath?: string;
+  rateLimit?: { capacity: number; refillPerSecond: number };
 }
 
+/** Who sent a command. dispatch() called in-process (tests, the app itself) acts as the app. */
+export type CallerContext = ControlRole;
+const APP_CALLER: CallerContext = { role: 'app' };
+
+/**
+ * Commands a pane may run without the user's grant, and only about itself: report its
+ * state and read its own screen. Everything else (typing into panes, layout changes,
+ * reading other panes, browser control, global listings) needs the grant.
+ */
+const SELF_COMMANDS = new Set([
+  'ping',
+  'identify',
+  'notify',
+  'set-status',
+  'clear-status',
+  'set-progress',
+  'clear-progress',
+  'log',
+  'clear-log',
+  'read-screen',
+]);
+const UNTARGETED_SELF_COMMANDS = new Set(['ping', 'identify']);
+
+function userHash(): string {
+  let name = 'user';
+  try {
+    name = os.userInfo().username;
+  } catch {
+    // no passwd entry; keep the fallback
+  }
+  const domain = process.env.USERDOMAIN ?? '';
+  return crypto.createHash('sha256').update(`${domain}\\${name}`).digest('hex').slice(0, 12);
+}
+
+/**
+ * A fresh, unguessable control endpoint for this run:
+ *   Windows: \\.\pipe\unimux-<user-hash>-<random>
+ *   Unix:    <tmp>/unimux-<uid>/<random>.sock, in a 0700 directory (the socket is 0600).
+ * There is deliberately no fixed, well-known name.
+ */
+export function createControlSocketPath(): string {
+  if (process.platform === 'win32') {
+    return `\\\\.\\pipe\\unimux-${userHash()}-${crypto.randomBytes(16).toString('hex')}`;
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
+  const dir = path.join(os.tmpdir(), `unimux-${uid}`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink() || (typeof process.getuid === 'function' && st.uid !== uid)) {
+    throw new Error(`Refusing to use socket directory ${dir}: not a directory owned by this user`);
+  }
+  fs.chmodSync(dir, 0o700);
+  return path.join(dir, `${crypto.randomBytes(12).toString('hex')}.sock`);
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function forbidden(command: string): ControlCommandError {
+  return new ControlCommandError(
+    'forbidden',
+    `This pane doesn't have permission to run "${command}" here. A pane can only report ` +
+      'about and read itself unless you choose "Allow Control of Other Panes" in its menu.',
+  );
+}
+
+interface Session {
+  token: string;
+  role: ControlRole;
+}
+
+type HelloFail = (code: ControlErrorCode, message: string, extra?: { supported?: number[] }) => void;
+
 export class ControlServer {
-  private primaryServer: net.Server | null = null;
-  private aliasServer: net.Server | null = null;
+  private server: net.Server | null = null;
+  private connections = new Set<net.Socket>();
+  private readonly auth: ControlAuth;
+  private readonly limiter: RateLimiter;
   readonly socketPath: string;
-  private readonly aliasSocketPath: string;
 
   constructor(
     private readonly mux: MuxStateManager,
     private readonly pty: PtyManager,
     private readonly hooks: ControlServerHooks,
+    options: ControlServerOptions = {},
   ) {
-    const paths = getControlSocketPaths();
-    this.socketPath = paths.socketPath;
-    this.aliasSocketPath = paths.aliasSocketPath;
+    this.auth = options.auth ?? new ControlAuth();
+    this.socketPath = options.socketPath ?? createControlSocketPath();
+    const rl = options.rateLimit ?? DEFAULT_RATE_LIMIT;
+    this.limiter = new RateLimiter(rl.capacity, rl.refillPerSecond);
   }
 
   start(): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.primaryServer = this.createNetServer();
-      this.primaryServer.on('error', reject);
-      this.primaryServer.listen(this.socketPath, () => {
-        // Also try binding the default well-known pipe/socket for external CLI calls.
-        if (process.platform !== 'win32' && fs.existsSync(this.aliasSocketPath)) {
+      const server = net.createServer((socket) => this.handleConnection(socket));
+      server.once('error', reject);
+      server.listen(this.socketPath, () => {
+        server.off('error', reject);
+        server.on('error', () => {});
+        if (process.platform !== 'win32') {
           try {
-            fs.unlinkSync(this.aliasSocketPath);
+            fs.chmodSync(this.socketPath, 0o600);
           } catch {
-            // ignore
+            // the 0700 directory still protects it
           }
         }
-        const alias = this.createNetServer();
-        alias.on('error', () => {
-          // Another instance owns the default alias; primary pid-scoped socket still works.
-        });
-        alias.listen(this.aliasSocketPath, () => {
-          this.aliasServer = alias;
-        });
+        this.server = server;
         resolve();
       });
     });
   }
 
   stop(): void {
-    this.primaryServer?.close();
-    this.aliasServer?.close();
+    this.server?.close();
+    this.server = null;
+    for (const socket of this.connections) socket.destroy();
+    this.connections.clear();
     if (process.platform !== 'win32') {
       try {
         if (fs.existsSync(this.socketPath)) fs.unlinkSync(this.socketPath);
@@ -122,46 +207,183 @@ export class ControlServer {
     }
   }
 
-  private createNetServer(): net.Server {
-    return net.createServer((socket) => {
-      let buffer = '';
-      socket.on('data', (chunk) => {
-        buffer += chunk.toString('utf8');
-        let idx = buffer.indexOf('\n');
-        while (idx !== -1) {
-          const line = buffer.slice(0, idx).trim();
-          buffer = buffer.slice(idx + 1);
-          if (line) {
-            void this.handleRawLine(line, socket);
+  private handleConnection(socket: net.Socket): void {
+    socket.on('error', () => {});
+    const send = (msg: HelloReply | ResponseMessage) => {
+      if (!socket.destroyed && socket.writable) socket.write(`${JSON.stringify(msg)}\n`);
+    };
+    let closing = false;
+    const hangUp = () => {
+      closing = true;
+      socket.end();
+    };
+    const helloError: HelloFail = (code, message, extra = {}) => {
+      send({ type: 'hello', ok: false, error: { code, message }, ...extra });
+      hangUp();
+    };
+
+    if (this.connections.size >= MAX_CONNECTIONS) {
+      helloError('rate_limited', 'Too many open connections');
+      return;
+    }
+    this.connections.add(socket);
+
+    const reader = new LineReader(MAX_MESSAGE_BYTES);
+    let session: Session | null = null;
+    const helloTimer = setTimeout(() => {
+      if (!session) socket.destroy();
+    }, HELLO_TIMEOUT_MS);
+    socket.on('close', () => {
+      clearTimeout(helloTimer);
+      this.connections.delete(socket);
+    });
+
+    socket.on('data', (chunk: Buffer) => {
+      if (closing) return;
+      const lines = reader.push(chunk);
+      if (lines === null) {
+        const error = { code: 'too_large' as const, message: `Message exceeds ${MAX_MESSAGE_BYTES} bytes` };
+        if (session) send({ type: 'response', id: null, ok: false, error });
+        else send({ type: 'hello', ok: false, error });
+        hangUp();
+        return;
+      }
+      for (const line of lines) {
+        if (closing) return;
+        if (!line.trim()) continue;
+        let msg: unknown;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          if (!session) {
+            helloError('bad_request', 'Invalid JSON');
+            return;
           }
-          idx = buffer.indexOf('\n');
+          send({ type: 'response', id: null, ok: false, error: { code: 'bad_request', message: 'Invalid JSON' } });
+          continue;
         }
-      });
+
+        if (!session) {
+          session = this.handleHello(msg, send, helloError);
+          if (!session) return;
+          clearTimeout(helloTimer);
+          continue;
+        }
+        void this.handleRequest(msg, session, send, hangUp);
+      }
     });
   }
 
-  private async handleRawLine(line: string, socket: net.Socket): Promise<void> {
-    let req: ControlRequest;
-    try {
-      req = JSON.parse(line) as ControlRequest;
-    } catch {
-      const resp: ControlResponse = { id: 'parse-error', ok: false, error: 'Invalid JSON request' };
-      socket.write(`${JSON.stringify(resp)}\n`);
+  private handleHello(msg: unknown, send: (m: HelloReply) => void, fail: HelloFail): Session | null {
+    if (!isRecord(msg) || msg.type !== 'hello') {
+      fail('unauthorized', 'The first message must be a hello with a token (see docs/PROTOCOL.md)');
+      return null;
+    }
+    if (typeof msg.protocol !== 'number' || !SUPPORTED_PROTOCOLS.includes(msg.protocol)) {
+      fail('unsupported_protocol', `Unsupported protocol version: ${String(msg.protocol)}`, {
+        supported: SUPPORTED_PROTOCOLS,
+      });
+      return null;
+    }
+    const role = this.auth.authenticate(msg.token);
+    if (!role) {
+      fail('unauthorized', 'Missing or invalid token');
+      return null;
+    }
+    send({
+      type: 'hello',
+      ok: true,
+      protocol: msg.protocol,
+      server: 'unimux',
+      serverVersion: SERVER_VERSION,
+      role: role.role,
+      ...(role.role === 'pane'
+        ? { surfaceId: role.surfaceId, granted: this.isGranted(role.surfaceId) }
+        : {}),
+    });
+    return { token: msg.token as string, role };
+  }
+
+  private async handleRequest(
+    msg: unknown,
+    session: Session,
+    send: (m: ResponseMessage) => void,
+    hangUp: () => void,
+  ): Promise<void> {
+    const rawId = isRecord(msg) ? msg.id : undefined;
+    const id = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : null;
+    const fail = (code: ControlErrorCode, message: string) =>
+      send({ type: 'response', id, ok: false, error: { code, message } });
+
+    if (
+      !isRecord(msg) ||
+      msg.type !== 'request' ||
+      id === null ||
+      typeof msg.command !== 'string' ||
+      (msg.args !== undefined && !isRecord(msg.args))
+    ) {
+      fail('bad_request', 'Expected {"type":"request","id":...,"command":...,"args":{...}}');
+      return;
+    }
+
+    // A pane token dies with its pane; re-check on every request.
+    const role = this.auth.authenticate(session.token);
+    if (!role) {
+      fail('unauthorized', 'Token is no longer valid');
+      hangUp();
+      return;
+    }
+    if (!this.limiter.take(role.role === 'app' ? 'app' : `pane:${role.surfaceId}`)) {
+      fail('rate_limited', 'Too many requests; slow down');
       return;
     }
 
     try {
-      const data = await this.dispatch(req.command, req.args ?? {});
-      const resp: ControlResponse = { id: req.id, ok: true, data };
-      socket.write(`${JSON.stringify(resp)}\n`);
+      const data = await this.dispatch(msg.command, (msg.args as Record<string, unknown>) ?? {}, role);
+      send({ type: 'response', id, ok: true, data: data ?? null });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const resp: ControlResponse = { id: req.id, ok: false, error: message };
-      socket.write(`${JSON.stringify(resp)}\n`);
+      const code = err instanceof ControlCommandError ? err.code : 'failed';
+      fail(code, err instanceof Error ? err.message : String(err));
     }
   }
 
-  async dispatch(command: string, args: Record<string, unknown>): Promise<unknown> {
+  private isGranted(surfaceId: string): boolean {
+    const s = this.mux.getSurface(surfaceId);
+    return Boolean(s && s.type === 'terminal' && s.controlGranted);
+  }
+
+  /**
+   * Pane callers: identity comes from the token, never from args. Without the user's grant
+   * only SELF_COMMANDS are allowed, and only when they resolve to the caller itself.
+   */
+  private authorize(
+    command: string,
+    args: Record<string, unknown>,
+    caller: CallerContext,
+  ): Record<string, unknown> {
+    if (caller.role === 'app') return args;
+    const ws = this.mux.getWorkspaceForSurface(caller.surfaceId);
+    const pane = ws ? findPaneBySurfaceId(ws.root, caller.surfaceId) : null;
+    const scoped = {
+      ...args,
+      callerSurfaceId: caller.surfaceId,
+      callerWorkspaceId: ws?.id,
+      callerPaneId: pane?.id,
+    };
+    if (this.isGranted(caller.surfaceId)) return scoped;
+    if (!SELF_COMMANDS.has(command)) throw forbidden(command);
+    if (!UNTARGETED_SELF_COMMANDS.has(command) && this.resolveTarget(scoped).surfaceId !== caller.surfaceId) {
+      throw forbidden(command);
+    }
+    return scoped;
+  }
+
+  async dispatch(
+    command: string,
+    rawArgs: Record<string, unknown>,
+    caller: CallerContext = APP_CALLER,
+  ): Promise<unknown> {
+    const args = this.authorize(command, rawArgs, caller);
     const str = (key: string): string | undefined =>
       typeof args[key] === 'string' ? (args[key] as string) : undefined;
     const num = (key: string): number | undefined =>
@@ -179,9 +401,14 @@ export class ControlServer {
       case 'identify': {
         const ws = this.mux.getWorkspace(str('workspace'));
         const activePane = ws ? findPane(ws.root, ws.focusedPaneId) : null;
+        // What the user is looking at is information about other panes.
+        const granted = caller.role === 'pane' ? this.isGranted(caller.surfaceId) : undefined;
+        const mayRevealFocus = caller.role === 'app' || granted;
         return {
           socketPath: this.socketPath,
-          focused: {
+          role: caller.role,
+          granted,
+          focused: !mayRevealFocus ? null : {
             workspaceId: ws?.id ?? null,
             paneId: activePane?.id ?? null,
             surfaceId: activePane?.activeSurfaceId ?? null,
@@ -542,7 +769,7 @@ export class ControlServer {
       case 'browser': {
         const action = str('action') ?? 'open';
         if (action === 'open') {
-          return this.dispatch('open-url', { ...args, newSplit: true });
+          return this.dispatch('open-url', { ...rawArgs, newSplit: true }, caller);
         }
         const targetSurfaceId = str('surface') ?? this.findBrowserSurfaceId(target().workspace.id);
         if (!targetSurfaceId) {

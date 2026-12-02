@@ -1,11 +1,64 @@
 #!/usr/bin/env node
 'use strict';
 
+const fs = require('node:fs');
 const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 
-function getDefaultSocketPath() {
-  if (process.env.UNIMUX_SOCKET) return process.env.UNIMUX_SOCKET;
-  return process.platform === 'win32' ? '\\\\.\\pipe\\unimux' : '/tmp/unimux.sock';
+// Keep in sync with electron/main/controlProtocol.ts and docs/PROTOCOL.md.
+const PROTOCOL_VERSION = 1;
+
+/** Where the running app writes control.json (Electron's userData for app name "unimux"). */
+function defaultControlFilePath() {
+  if (process.env.UNIMUX_CONTROL_FILE) return process.env.UNIMUX_CONTROL_FILE;
+  const home = os.homedir();
+  let base;
+  if (process.platform === 'win32') {
+    base = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+  } else if (process.platform === 'darwin') {
+    base = path.join(home, 'Library', 'Application Support');
+  } else {
+    base = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+  }
+  return path.join(base, 'unimux', 'control.json');
+}
+
+function readControlFile() {
+  const file = defaultControlFilePath();
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof raw.socketPath === 'string' && typeof raw.token === 'string') return raw;
+  } catch {
+    // missing or unreadable
+  }
+  return null;
+}
+
+/**
+ * Inside a pane: UNIMUX_SOCKET + the pane's own UNIMUX_TOKEN, never the app credential.
+ * Outside Unimux: the pipe and app credential from control.json. --socket overrides the pipe.
+ */
+function resolveConnection(socketFlag) {
+  if (process.env.UNIMUX_SOCKET) {
+    const token = process.env.UNIMUX_TOKEN;
+    if (!token) {
+      throw new Error(
+        'UNIMUX_SOCKET is set but UNIMUX_TOKEN is missing. Run this from a Unimux pane, or unset UNIMUX_SOCKET.',
+      );
+    }
+    return { socketPath: socketFlag || process.env.UNIMUX_SOCKET, token };
+  }
+  if (process.env.UNIMUX_TOKEN && socketFlag) {
+    return { socketPath: socketFlag, token: process.env.UNIMUX_TOKEN };
+  }
+  const control = readControlFile();
+  if (!control) {
+    throw new Error(
+      `Unimux doesn't seem to be running (no ${defaultControlFilePath()}). Start the app first.`,
+    );
+  }
+  return { socketPath: socketFlag || control.socketPath, token: control.token };
 }
 
 const BOOLEAN_FLAGS = new Set([
@@ -54,34 +107,62 @@ function parseCliArgs(argv) {
   return { positionals, flags };
 }
 
-function sendControlRequest(socketPath, command, args) {
+function sendControlRequest(conn, command, args) {
   return new Promise((resolve, reject) => {
-    const client = net.createConnection(socketPath);
+    const client = net.createConnection(conn.socketPath);
     let buffer = '';
+    let helloDone = false;
     const id = `cli_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     const timer = setTimeout(() => {
       client.destroy();
-      reject(new Error(`Timed out connecting to Unimux socket: ${socketPath}`));
+      reject(new Error(`Timed out talking to Unimux at ${conn.socketPath}`));
     }, 8000);
+    const finish = (fn, value) => {
+      clearTimeout(timer);
+      client.end();
+      fn(value);
+    };
+    const failWith = (error) => {
+      const code = error && error.code ? ` (${error.code})` : '';
+      const message = (error && error.message) || 'Command failed';
+      return new Error(`Error${code}: ${message}`);
+    };
 
     client.on('connect', () => {
-      client.write(`${JSON.stringify({ id, command, args })}\n`);
+      client.write(
+        `${JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, token: conn.token, client: 'unimux-cli' })}\n`,
+      );
     });
 
     client.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
-      const nl = buffer.indexOf('\n');
-      if (nl !== -1) {
-        clearTimeout(timer);
+      let nl = buffer.indexOf('\n');
+      while (nl !== -1) {
         const line = buffer.slice(0, nl).trim();
-        client.end();
+        buffer = buffer.slice(nl + 1);
+        nl = buffer.indexOf('\n');
+        if (!line) continue;
+        let msg;
         try {
-          const resp = JSON.parse(line);
-          if (resp.ok) resolve(resp.data);
-          else reject(new Error(resp.error || 'Command failed'));
+          msg = JSON.parse(line);
         } catch (err) {
-          reject(err);
+          finish(reject, err);
+          return;
+        }
+        if (!helloDone) {
+          if (msg.type !== 'hello' || !msg.ok) {
+            finish(reject, failWith(msg.error));
+            return;
+          }
+          helloDone = true;
+          client.write(`${JSON.stringify({ type: 'request', id, command, args })}\n`);
+          continue;
+        }
+        if (msg.type === 'response' && (msg.id === id || msg.id === null)) {
+          if (msg.ok) finish(resolve, msg.data);
+          else finish(reject, failWith(msg.error));
+          return;
         }
       }
     });
@@ -90,7 +171,7 @@ function sendControlRequest(socketPath, command, args) {
       clearTimeout(timer);
       reject(
         new Error(
-          `Cannot connect to Unimux (${socketPath}). Is the Unimux app running?\n${err.message}`,
+          `Cannot connect to Unimux (${conn.socketPath}). Is the Unimux app running?\n${err.message}`,
         ),
       );
     });
@@ -147,7 +228,7 @@ Embedded Browser Commands:
 
 Global Flags:
   --json                             Print raw JSON response
-  --socket <path>                    Override control pipe/socket path
+  --socket <path>                    Override the control pipe path
   --workspace <id|name>              Target workspace
   --pane <id>                        Target pane
   --surface <id>                     Target surface
@@ -156,6 +237,14 @@ Targeting:
   Run inside a Unimux pane, commands act on that pane (and its workspace) by default.
   Outside Unimux they act on the focused pane of the active workspace.
   --surface, --pane and --workspace override this, in that order of priority.
+
+Permissions:
+  Inside a pane the CLI uses that pane's own token (UNIMUX_TOKEN). By default a pane can
+  only report about and read itself: notify, set-status, set-progress, log, read-screen,
+  identify, ping. Anything else (send, splits, closing, other panes, browser) needs
+  "Allow control of other panes" from the pane's menu in Unimux.
+  Outside Unimux the CLI reads the app credential from the user-only control.json
+  (UNIMUX_CONTROL_FILE overrides its location).
 `);
 }
 
@@ -168,7 +257,6 @@ async function main() {
     process.exit(0);
   }
 
-  const socketPath = typeof flags.socket === 'string' ? flags.socket : getDefaultSocketPath();
   const baseArgs = {
     workspace: flags.workspace || flags.w,
     pane: flags.pane || flags.p,
@@ -342,7 +430,8 @@ async function main() {
       process.exit(1);
   }
 
-  const data = await sendControlRequest(socketPath, rpcCommand, rpcArgs);
+  const conn = resolveConnection(typeof flags.socket === 'string' ? flags.socket : undefined);
+  const data = await sendControlRequest(conn, rpcCommand, rpcArgs);
 
   if (flags.json) {
     console.log(JSON.stringify(data, null, 2));

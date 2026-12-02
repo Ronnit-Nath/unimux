@@ -60,6 +60,8 @@ export interface UnimuxApi {
   swapPanes: (workspaceId: string, paneAId: string, paneBId: string) => Promise<void>;
   updateSurface: (surfaceId: string, patch: Partial<Surface>) => Promise<void>;
   renameSurface: (surfaceId: string, title: string) => Promise<void>;
+  /** Allow a terminal pane's token to control other panes (A2 permission). */
+  setControlGrant: (surfaceId: string, granted: boolean) => Promise<void>;
 
   // Notifications & Status
   markWorkspaceRead: (workspaceId: string) => Promise<void>;
@@ -134,6 +136,7 @@ const api: UnimuxApi = {
   swapPanes: (workspaceId, paneAId, paneBId) => ipcRenderer.invoke('mux:swap-panes', workspaceId, paneAId, paneBId),
   updateSurface: (surfaceId, patch) => ipcRenderer.invoke('mux:update-surface', surfaceId, patch),
   renameSurface: (surfaceId, title) => ipcRenderer.invoke('mux:rename-surface', surfaceId, title),
+  setControlGrant: (surfaceId, granted) => ipcRenderer.invoke('mux:set-control-grant', surfaceId, granted),
 
   markWorkspaceRead: (workspaceId) => ipcRenderer.invoke('mux:mark-read', workspaceId),
   clearAllNotifications: (workspaceId) => ipcRenderer.invoke('mux:clear-notifications', workspaceId),

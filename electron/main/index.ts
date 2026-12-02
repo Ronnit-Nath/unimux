@@ -16,10 +16,11 @@ import type {
   FocusDirection,
   PtySpawnOptions,
   SplitOrientation,
-  Surface,
 } from '../../src/shared/types';
-import { ControlServer, getControlSocketPaths } from './controlServer';
-import { MuxStateManager } from './muxState';
+import { ControlAuth } from './controlAuth';
+import { removeControlFile, writeControlFile } from './controlFile';
+import { ControlServer, createControlSocketPath } from './controlServer';
+import { MuxStateManager, sanitizeRendererSurfacePatch } from './muxState';
 import type { OscEvent } from './oscParser';
 import { PtyManager } from './ptyManager';
 import { SessionStore } from './sessionStore';
@@ -32,6 +33,7 @@ let mainWindow: BrowserWindow | null = null;
 let muxState: MuxStateManager | null = null;
 let controlServer: ControlServer | null = null;
 let metadataTimer: NodeJS.Timeout | null = null;
+let controlFilePath: string | null = null;
 
 const ptyManager = new PtyManager();
 const shortcutRouter = new ShortcutRouter();
@@ -282,8 +284,14 @@ function registerIpcHandlers(): void {
     muxState!.swapPanes(workspaceId, paneAId, paneBId);
   });
 
-  ipcMain.handle('mux:update-surface', (_e, surfaceId: string, patch: Partial<Surface>) => {
-    muxState!.updateSurface(surfaceId, patch);
+  ipcMain.handle('mux:update-surface', (_e, surfaceId: string, patch: unknown) => {
+    // Browser navigation state only; grants and other fields can't be set this way.
+    muxState!.updateSurface(surfaceId, sanitizeRendererSurfacePatch(patch));
+  });
+
+  ipcMain.handle('mux:set-control-grant', (_e, surfaceId: unknown, granted: unknown) => {
+    if (typeof surfaceId !== 'string' || typeof granted !== 'boolean') return;
+    muxState!.setSurfaceControlGrant(surfaceId, granted);
   });
 
   ipcMain.handle('mux:rename-surface', (_e, surfaceId: string, title: string) => {
@@ -446,7 +454,8 @@ app.whenReady().then(async () => {
   const projectRoot = resolveProjectRoot();
   const binDir = path.join(projectRoot, 'bin');
 
-  const { socketPath } = getControlSocketPaths();
+  const socketPath = createControlSocketPath();
+  const controlAuth = new ControlAuth();
   muxState = new MuxStateManager(store, shellProfiles, socketPath);
   shortcutRouter.setOverrides(muxState.getSettings().shortcuts);
   controlServer = new ControlServer(muxState, ptyManager, {
@@ -459,13 +468,14 @@ app.whenReady().then(async () => {
       }
     },
     onBrowserBridge: forwardBrowserBridge,
-  });
+  }, { auth: controlAuth, socketPath });
 
   ptyManager.configure({
     socketPath: controlServer.socketPath,
     binDir,
     shellProfiles,
     defaultShellId: muxState.getSettings().defaultShellId,
+    auth: controlAuth,
   });
 
   muxState.on('changed', (snapshot) => {
@@ -473,6 +483,13 @@ app.whenReady().then(async () => {
   });
 
   await controlServer.start();
+  // Lets the CLI run outside Unimux find the pipe; holds the app credential (user-only file).
+  controlFilePath = path.join(app.getPath('userData'), 'control.json');
+  try {
+    writeControlFile(controlFilePath, { socketPath, token: controlAuth.appToken, pid: process.pid });
+  } catch {
+    controlFilePath = null;
+  }
   registerIpcHandlers();
   wirePtyEvents();
   createWindow();
@@ -487,6 +504,7 @@ app.on('before-quit', () => {
   if (metadataTimer) clearInterval(metadataTimer);
   muxState?.flushSave();
   controlServer?.stop();
+  if (controlFilePath) removeControlFile(controlFilePath, process.pid);
   ptyManager.killAll();
 });
 

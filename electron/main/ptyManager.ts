@@ -24,12 +24,19 @@ interface ManagedPty {
 
 const MAX_SCREEN_LINES = 2500;
 
+export interface PaneTokenIssuer {
+  issuePaneToken(surfaceId: string): string;
+  revokePaneToken(surfaceId: string): void;
+}
+
 export interface PtyEnvOptions {
   socketPath: string;
   binDir: string;
   workspaceId: string;
   paneId: string;
   surfaceId: string;
+  /** The pane's control-pipe token (UNIMUX_TOKEN). */
+  token?: string;
 }
 
 /** Environment for a pane's shell: the parent env plus `bin/` on PATH and the UNIMUX_* ids. */
@@ -56,6 +63,9 @@ export function buildPtyEnv(
   env.UNIMUX_WORKSPACE_ID = opts.workspaceId;
   env.UNIMUX_PANE_ID = opts.paneId;
   env.UNIMUX_SURFACE_ID = opts.surfaceId;
+  // Never pass on a token inherited from an outer Unimux.
+  delete env.UNIMUX_TOKEN;
+  if (opts.token) env.UNIMUX_TOKEN = opts.token;
   return env;
 }
 const MAX_RAW_HISTORY = 128 * 1024;
@@ -66,13 +76,17 @@ export class PtyManager extends EventEmitter {
   private binDir = '';
   private shellProfiles: ShellProfile[] = [];
   private defaultShellId = 'auto';
+  private auth: PaneTokenIssuer | null = null;
 
   configure(opts: {
     socketPath: string;
     binDir: string;
     shellProfiles: ShellProfile[];
     defaultShellId: string;
+    /** Issues each pane's UNIMUX_TOKEN; revoked when the surface is killed. */
+    auth?: PaneTokenIssuer;
   }): void {
+    this.auth = opts.auth ?? null;
     this.socketPath = opts.socketPath;
     this.binDir = opts.binDir;
     this.shellProfiles = opts.shellProfiles;
@@ -106,6 +120,7 @@ export class PtyManager extends EventEmitter {
       workspaceId: opts.workspaceId,
       paneId: opts.paneId,
       surfaceId: opts.surfaceId,
+      token: this.auth?.issuePaneToken(opts.surfaceId),
     });
 
     const proc = pty.spawn(profile.executable, profile.args, {
@@ -211,6 +226,7 @@ export class PtyManager extends EventEmitter {
   }
 
   kill(surfaceId: string): void {
+    this.auth?.revokePaneToken(surfaceId);
     const managed = this.ptys.get(surfaceId);
     if (!managed) return;
     this.ptys.delete(surfaceId);

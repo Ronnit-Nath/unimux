@@ -13,6 +13,7 @@ vi.mock('electron', () => ({
   },
 }));
 
+import { ControlAuth } from '../electron/main/controlAuth';
 import { ControlServer } from '../electron/main/controlServer';
 import { MuxStateManager } from '../electron/main/muxState';
 import { PtyManager } from '../electron/main/ptyManager';
@@ -38,26 +39,35 @@ describe('ControlServer + MuxStateManager + CLI integration', () => {
     ptyManager = new PtyManager();
     const mux = new MuxStateManager(store, profiles, 'temp');
 
-    server = new ControlServer(mux, ptyManager, {
-      onKillSurfaces: (ids) => ids.forEach((id) => ptyManager?.kill(id)),
-      onNotifyDesktop: () => {},
-      onFocusWindow: () => {},
-      onBrowserBridge: async (req) => ({ requestId: req.requestId, ok: true, data: { mocked: true } }),
-    });
+    const auth = new ControlAuth();
+    server = new ControlServer(
+      mux,
+      ptyManager,
+      {
+        onKillSurfaces: (ids) => ids.forEach((id) => ptyManager?.kill(id)),
+        onNotifyDesktop: () => {},
+        onFocusWindow: () => {},
+        onBrowserBridge: async (req) => ({ requestId: req.requestId, ok: true, data: { mocked: true } }),
+      },
+      { auth },
+    );
     ptyManager.configure({
       socketPath: server.socketPath,
       binDir: path.resolve(__dirname, '..', 'bin'),
       shellProfiles: profiles,
       defaultShellId: 'auto',
+      auth,
     });
 
     await server.start();
 
     const cliPath = path.resolve(__dirname, '..', 'bin', 'unimux.js');
     // Run the CLI as if from outside Unimux, even when the tests run inside a Unimux pane.
-    const cliEnv = Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !/^UNIMUX_/.test(k)),
-    );
+    // The app credential stands in for control.json here.
+    const cliEnv = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^UNIMUX_/.test(k))),
+      UNIMUX_TOKEN: auth.appToken,
+    };
     const runCli = async (...args: string[]) => {
       const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args, '--socket', server!.socketPath, '--json'], {
         timeout: 8000,

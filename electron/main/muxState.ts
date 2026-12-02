@@ -634,6 +634,16 @@ export class MuxStateManager extends EventEmitter {
     this.emitChanged();
   }
 
+  /** Allow (or stop allowing) a terminal pane's token to control other panes. */
+  setSurfaceControlGrant(surfaceId: string, granted: boolean): boolean {
+    const existing = this.surfaces[surfaceId];
+    if (!existing || existing.type !== 'terminal') return false;
+    if (Boolean(existing.controlGranted) === granted) return true;
+    this.surfaces[surfaceId] = { ...existing, controlGranted: granted || undefined };
+    this.emitChanged();
+    return true;
+  }
+
   renameSurface(surfaceId: string, title: string): void {
     const existing = this.surfaces[surfaceId];
     if (!existing) return;
@@ -845,6 +855,22 @@ export class MuxStateManager extends EventEmitter {
     this.emitChanged();
     return true;
   }
+}
+
+/** Surface fields the renderer may change through mux:update-surface (browser navigation state). */
+const RENDERER_SURFACE_FIELDS = ['title', 'url', 'canGoBack', 'canGoForward', 'isLoading'] as const;
+
+export function sanitizeRendererSurfacePatch(patch: unknown): Partial<Surface> {
+  const out: Record<string, unknown> = {};
+  if (!patch || typeof patch !== 'object') return out;
+  const src = patch as Record<string, unknown>;
+  for (const key of RENDERER_SURFACE_FIELDS) {
+    const v = src[key];
+    if (v === undefined) continue;
+    if ((key === 'title' || key === 'url') && typeof v === 'string' && v.length <= 8192) out[key] = v;
+    else if (key !== 'title' && key !== 'url' && typeof v === 'boolean') out[key] = v;
+  }
+  return out as Partial<Surface>;
 }
 
 function safeUrlTitle(rawUrl: string): string {

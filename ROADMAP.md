@@ -35,7 +35,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Keep only the unimux CLI wrappers (`bin/unimux`, `bin/unimux.cmd`, `bin/unimux.js`) and `UNIMUX_*` environment variables.
   - Delete any other CLI wrapper names and environment variable aliases (`bin/cmux*`, `CMUX_*`, `CMUX_SOCKET_PATH`, the `cmux` bin in package.json, "cmux-compatible" wording).
 
-- [ ] **A2. Lock the control pipe**
+- [x] **A2. Lock the control pipe**
   - **Versioned protocol.** JSON lines with a protocol version and a hello/handshake, documented in `docs/PROTOCOL.md`. Design it now so C1's host reuses it unchanged.
   - Pipe name `\\.\pipe\unimux-<user-hash>-<random>`, passed as `UNIMUX_SOCKET`. Remove the fixed `\\.\pipe\unimux` name.
   - Access control: random name + token + libuv's default pipe DACL (other non-admin users get read-only access, so they can't send requests). Unix socket: mode 0600 in a 0700 directory.

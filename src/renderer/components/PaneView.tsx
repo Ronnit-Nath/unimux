@@ -6,6 +6,7 @@ import {
   Minimize2,
   Plus,
   Rows2,
+  ShieldAlert,
   Terminal as TerminalIcon,
   X,
 } from 'lucide-react';
@@ -191,6 +192,16 @@ export const PaneView: React.FC<Props> = ({
                     }}
                   >
                     {surf.customTitle ?? surf.title}
+                  </span>
+                )}
+
+                {surf.type === 'terminal' && surf.controlGranted && (
+                  <span
+                    title="This pane can control other panes (send keys, read screens, split, close, browser). Right-click the terminal to revoke."
+                    aria-label="Can control other panes"
+                    style={{ display: 'inline-flex', color: 'var(--warning)', flexShrink: 0 }}
+                  >
+                    <ShieldAlert size={12} />
                   </span>
                 )}
 

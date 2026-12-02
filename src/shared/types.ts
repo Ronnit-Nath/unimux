@@ -14,6 +14,11 @@ export interface TerminalSurface {
   hasUnread?: boolean;
   isBusy?: boolean;
   lastExitCode?: number;
+  /**
+   * The user allowed this pane's UNIMUX_TOKEN to control other panes (A2). Set only from the
+   * app's UI, never through update-surface, and not restored from a saved session.
+   */
+  controlGranted?: boolean;
   createdAt: number;
 }
 
@@ -213,19 +218,6 @@ export interface PtySpawnOptions {
   shellProfileId?: string;
   cols: number;
   rows: number;
-}
-
-export interface ControlRequest {
-  id: string;
-  command: string;
-  args: Record<string, unknown>;
-}
-
-export interface ControlResponse {
-  id: string;
-  ok: boolean;
-  data?: unknown;
-  error?: string;
 }
 
 export interface BrowserBridgeRequest {

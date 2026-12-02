@@ -246,6 +246,20 @@ export const TerminalSurfaceView: React.FC<Props> = ({
           />
           <div style={{ height: 1, background: 'var(--border)', margin: '3px 4px' }} />
           <ContextMenuItem
+            label={surface.controlGranted ? 'Revoke Control of Other Panes' : 'Allow Control of Other Panes'}
+            title={
+              surface.controlGranted
+                ? 'Stop programs in this pane from typing into, reading, splitting or closing other panes.'
+                : 'Let programs in this pane (via the unimux CLI) type into, read, split and close other panes and control browser panes.'
+            }
+            warn={!surface.controlGranted}
+            onClick={() => {
+              void window.unimux.setControlGrant(surface.id, !surface.controlGranted);
+              setContextMenu(null);
+            }}
+          />
+          <div style={{ height: 1, background: 'var(--border)', margin: '3px 4px' }} />
+          <ContextMenuItem
             label="Split Right"
             shortcut={hint('split-right')}
             onClick={() => {
@@ -281,13 +295,16 @@ export const TerminalSurfaceView: React.FC<Props> = ({
   );
 };
 
-const ContextMenuItem: React.FC<{ label: string; shortcut?: string; onClick: () => void }> = ({
-  label,
-  shortcut,
-  onClick,
-}) => (
+const ContextMenuItem: React.FC<{
+  label: string;
+  shortcut?: string;
+  title?: string;
+  warn?: boolean;
+  onClick: () => void;
+}> = ({ label, shortcut, title, warn, onClick }) => (
   <button
     type="button"
+    title={title}
     onClick={onClick}
     style={{
       display: 'flex',
@@ -297,7 +314,7 @@ const ContextMenuItem: React.FC<{ label: string; shortcut?: string; onClick: () 
       width: '100%',
       border: 'none',
       background: 'transparent',
-      color: 'var(--text-primary)',
+      color: warn ? 'var(--warning)' : 'var(--text-primary)',
       fontSize: 12,
       padding: '6px 10px',
       borderRadius: 5,

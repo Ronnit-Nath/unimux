@@ -72,10 +72,10 @@ export class SessionStore {
       const validSurfaces: Record<string, Surface> = {};
       for (const [id, surface] of Object.entries(raw.surfaces)) {
         if (surface && typeof surface === 'object' && (surface.type === 'terminal' || surface.type === 'browser')) {
-          validSurfaces[id] = {
-            ...surface,
-            hasUnread: false,
-          };
+          const restored = { ...surface, hasUnread: false } as Surface & { controlGranted?: boolean };
+          // Control grants are per run: a restored pane starts a new shell with a new token.
+          delete restored.controlGranted;
+          validSurfaces[id] = restored;
         }
       }
 
