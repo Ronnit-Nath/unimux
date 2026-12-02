@@ -206,6 +206,12 @@ class TerminalRegistry {
     entry.attach = 'none';
     entry.replaySeq = 0;
     entry.pendingChunks = [];
+    // Main started the new shell at 80x24; give it this terminal's size before it draws.
+    if (entry.opened && entry.terminal.cols > 0 && entry.terminal.rows > 0) {
+      entry.lastCols = entry.terminal.cols;
+      entry.lastRows = entry.terminal.rows;
+      window.unimux.ptyResize(surfaceId, entry.terminal.cols, entry.terminal.rows);
+    }
     void this.attachToPty(entry);
   }
 

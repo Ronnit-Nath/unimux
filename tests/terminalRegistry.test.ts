@@ -36,6 +36,7 @@ const unimux = {
   onPtyExit: vi.fn(),
   onPtyReset: vi.fn(),
   ptyWrite: vi.fn(),
+  ptyResize: vi.fn(),
   ptyAttach: vi.fn(async () => ({ replay: '', seq: 0, exited: false })),
 };
 const clipboardText = 'echo one\r\necho two\n';
@@ -192,5 +193,19 @@ describe('B4: a restarted pane starts over in the same terminal', () => {
     onData('surf_restart', 'prompt', 2);
     await new Promise((r) => setTimeout(r, 0));
     expect(term.write.mock.calls.map((c) => c[0])).toEqual(['OLD', 'NEW', 'prompt']);
+  });
+
+  it('tells the new shell the size of the terminal it shows in (main starts it at 80x24)', () => {
+    const surface: TerminalSurface = { id: 'surf_sized', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    const entry = registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
+    const term = terminals.at(-1)! as FakeTerminal & { cols: number; rows: number };
+    term.cols = 160;
+    term.rows = 45;
+    // Fitted earlier: the old PTY already had this size, so fit() alone wouldn't send it again.
+    Object.assign(entry, { opened: true, lastCols: 160, lastRows: 45 });
+    unimux.ptyResize.mockClear();
+    const onReset = unimux.onPtyReset.mock.calls[0][0] as (sid: string) => void;
+    onReset('surf_sized');
+    expect(unimux.ptyResize).toHaveBeenCalledWith('surf_sized', 160, 45);
   });
 });
