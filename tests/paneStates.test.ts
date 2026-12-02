@@ -162,6 +162,15 @@ describe('B1: each source on its own', () => {
     expect(t.state()).toBe('idle');
   });
 
+  it('3. a shell that marks prompts but never command starts (cmd) still finds agents by process', () => {
+    // cmd's PROMPT markers: prompt changes only, never a 'running' phase.
+    t.tracker.shell(SID, { phase: 'prompt' });
+    t.tracker.foreground(SID, 'claude');
+    expect(t.state()).toBe('running');
+    t.tracker.foreground(SID, undefined);
+    expect(t.state()).toBe('idle');
+  });
+
   it('4. output quiet for about 2 s after a burst means maybe waiting', async () => {
     t.tracker.foreground(SID, 'claude');
     t.tracker.output(SID, 400);

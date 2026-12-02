@@ -62,8 +62,11 @@ interface PaneRecord {
    * the process snapshot not naming it doesn't end it; the shell's finish marker does.
    */
   agentVia?: 'process' | 'command';
-  /** Shell integration seen; then a finished command means the foreground snapshot is stale. */
-  shellIntegrated: boolean;
+  /**
+   * The shell marks command starts (PowerShell with PSReadLine, Git Bash). Only then does "no
+   * command running" mean a process snapshot naming an agent is stale; cmd marks prompts only.
+   */
+  sendsCommandStart: boolean;
   commandRunning: boolean;
   report?: Claim;
   notify?: Claim;
@@ -123,7 +126,7 @@ export class PaneStateTracker extends EventEmitter {
   private record(surfaceId: string): PaneRecord {
     let rec = this.panes.get(surfaceId);
     if (!rec) {
-      rec = { isAgent: false, agentAlive: false, shellIntegrated: false, commandRunning: false, lastOutputAt: 0, burstBytes: 0 };
+      rec = { isAgent: false, agentAlive: false, sendsCommandStart: false, commandRunning: false, lastOutputAt: 0, burstBytes: 0 };
       this.panes.set(surfaceId, rec);
     }
     return rec;
@@ -159,7 +162,7 @@ export class PaneStateTracker extends EventEmitter {
     if (!rec) return;
     if (agentName) {
       // The shell says no command runs: this snapshot predates the agent's exit.
-      if (rec.shellIntegrated && !rec.commandRunning) return;
+      if (rec.sendsCommandStart && !rec.commandRunning) return;
       this.agentStarted(rec, agentName, 'process');
     } else if (rec.agentAlive && rec.agentVia === 'process') {
       this.agentExited(rec, undefined);
@@ -170,8 +173,8 @@ export class PaneStateTracker extends EventEmitter {
   /** Source 3: shell integration (OSC 133): command start / finish with exit code. */
   shell(surfaceId: string, change: ShellChange): void {
     const rec = this.record(surfaceId);
-    rec.shellIntegrated = true;
     if (change.phase === 'running') {
+      rec.sendsCommandStart = true;
       rec.commandRunning = true;
       // A new command: the previous agent's exit no longer describes this pane.
       rec.exit = undefined;
