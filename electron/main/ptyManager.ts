@@ -24,7 +24,18 @@ interface ManagedPty {
   lastActivityAt: number;
   exited: boolean;
   exitCode?: number;
+  /** The size the PTY was last given. */
+  ptySize: { cols: number; rows: number };
+  /** ConPTY was resized and its repaint hasn't started yet (see resize()). */
+  resizing?: { cols: number; rows: number; timer: NodeJS.Timeout };
+  /** A size asked for while a resize was in progress: sent once that one's repaint starts. */
+  queuedSize?: { cols: number; rows: number };
 }
+
+/** ConPTY's repaint after a resize starts by hiding the cursor. */
+const REPAINT_START = '\x1b[?25l';
+/** How long a resize waits for ConPTY's repaint before the screen model resizes anyway. */
+const REPAINT_WAIT_MS = 250;
 
 /** ConPTY on Windows: the screen model must follow its resize behaviour (windowsPtyFor). */
 const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
@@ -208,6 +219,7 @@ export class PtyManager extends EventEmitter {
       cwd: requestedCwd,
       lastActivityAt: Date.now(),
       exited: false,
+      ptySize: { cols, rows },
     };
 
     this.ptys.set(opts.surfaceId, managed);
@@ -219,7 +231,15 @@ export class PtyManager extends EventEmitter {
     proc.onData((data: string) => {
       if (this.ptys.get(opts.surfaceId) !== managed) return;
       managed.lastActivityAt = Date.now();
-      managed.screen.write(data);
+      const repaintAt = managed.resizing ? data.indexOf(REPAINT_START) : -1;
+      if (repaintAt >= 0) {
+        // Output before the repaint is still laid out for the old size.
+        if (repaintAt > 0) managed.screen.write(data.slice(0, repaintAt));
+        this.finishResize(managed);
+        managed.screen.write(data.slice(repaintAt));
+      } else {
+        managed.screen.write(data);
+      }
 
       for (const ev of managed.oscParser.push(data)) {
         this.handleOscEvent(managed, ev);
@@ -296,11 +316,50 @@ export class PtyManager extends EventEmitter {
     if (!managed || managed.exited) return;
     const safeCols = Math.max(10, Math.floor(cols));
     const safeRows = Math.max(4, Math.floor(rows));
+    if (!WINDOWS_PTY) {
+      try {
+        managed.process.resize(safeCols, safeRows);
+        managed.screen.resize(safeCols, safeRows);
+      } catch {
+        // Ignore resize race during process teardown
+      }
+      return;
+    }
+    // ConPTY: output it sent before applying a resize is laid out for the old size and may still
+    // be on its way. Parsed at the new size, a newline there doesn't scroll, and ConPTY's repaint
+    // (from its viewport top) then overwrites a line for good. So the screen model takes the new
+    // size where the repaint starts, and the next resize waits for it.
+    if (managed.resizing) {
+      managed.queuedSize = { cols: safeCols, rows: safeRows };
+      return;
+    }
+    if (managed.ptySize.cols === safeCols && managed.ptySize.rows === safeRows) return;
+    this.startResize(managed, safeCols, safeRows);
+  }
+
+  private startResize(managed: ManagedPty, cols: number, rows: number): void {
     try {
-      managed.process.resize(safeCols, safeRows);
-      managed.screen.resize(safeCols, safeRows);
+      managed.process.resize(cols, rows);
     } catch {
-      // Ignore resize race during process teardown
+      return; // the process is going away
+    }
+    managed.ptySize = { cols, rows };
+    const timer = setTimeout(() => this.finishResize(managed), REPAINT_WAIT_MS);
+    timer.unref?.();
+    managed.resizing = { cols, rows, timer };
+  }
+
+  /** The repaint started (or is late): the screen takes the new size, then a queued size is sent. */
+  private finishResize(managed: ManagedPty): void {
+    const done = managed.resizing;
+    if (!done) return;
+    clearTimeout(done.timer);
+    managed.resizing = undefined;
+    managed.screen.resize(done.cols, done.rows);
+    const next = managed.queuedSize;
+    managed.queuedSize = undefined;
+    if (next && !managed.exited && (next.cols !== done.cols || next.rows !== done.rows)) {
+      this.startResize(managed, next.cols, next.rows);
     }
   }
 
@@ -309,6 +368,8 @@ export class PtyManager extends EventEmitter {
     const managed = this.ptys.get(surfaceId);
     if (!managed) return;
     this.ptys.delete(surfaceId);
+    if (managed.resizing) clearTimeout(managed.resizing.timer);
+    managed.resizing = undefined;
     managed.screen.dispose();
     if (!managed.exited) {
       try {

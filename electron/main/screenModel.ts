@@ -53,9 +53,10 @@ export class ScreenModel {
     });
   }
 
+  /** In order with the output: what was written before is parsed at the old size, what follows at the new. */
   resize(cols: number, rows: number): void {
     if (this.pendingSize) this.pendingSize = { cols, rows };
-    else this.term.resize(cols, rows);
+    else this.term.write('', () => this.term.resize(cols, rows));
   }
 
   /** The size the screen has (or will have, once restored text is parsed). */
