@@ -244,6 +244,13 @@ function readIfExists(file: string): string | null {
   }
 }
 
+/** A config file as plan() writes it when nothing changes: Claude JSON with 2-space indent, LF line ends. */
+function normalized(agent: HookAgent, before: string | null): string {
+  if (before === null || (agent === 'claude' && !before.trim())) return '';
+  if (agent === 'claude') return `${JSON.stringify(JSON.parse(before), null, 2)}\n`;
+  return before.replace(/\r\n/g, '\n');
+}
+
 export class AgentHookInstaller {
   private readonly home: string;
   private readonly cli: HookCli | null;
@@ -328,18 +335,16 @@ export class AgentHookInstaller {
     const planned = this.plan(agent, action);
     if ('error' in planned) return { path: file, diff: '', error: planned.error };
     // Diff against the same formatting, so only real changes show.
-    let shownBefore = planned.before ?? '';
-    if (agent === 'claude' && planned.before?.trim()) {
-      shownBefore = `${JSON.stringify(JSON.parse(planned.before), null, 2)}\n`;
-    }
-    return { path: file, diff: lineDiff(shownBefore.replace(/\r\n/g, '\n').trimEnd(), planned.after.trimEnd()) };
+    return { path: file, diff: lineDiff(normalized(agent, planned.before).trimEnd(), planned.after.trimEnd()) };
   }
 
   apply(agent: HookAgent, action: HookAction): HookApplyResult {
     const file = this.pathFor(agent);
     const planned = this.plan(agent, action);
     if ('error' in planned) return { ok: false, path: file, error: planned.error };
-    if (planned.before === planned.after) return { ok: true, path: file };
+    // Nothing to add or remove: don't rewrite (reformat) the user's file or back it up.
+    if (planned.before !== null && normalized(agent, planned.before) === planned.after) return { ok: true, path: file };
+    if (planned.before === null && action === 'uninstall') return { ok: true, path: file };
     try {
       let backupPath: string | undefined;
       if (planned.before !== null) {

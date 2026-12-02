@@ -171,6 +171,28 @@ describe('B2: installer on disk', () => {
     expect(preview.diff).toMatch(/^\+.*"hook"/m);
   });
 
+  it('leaves a file alone (no rewrite, no backup) when there is nothing to change', () => {
+    const h = home();
+    fs.mkdirSync(path.join(h, '.claude'));
+    fs.mkdirSync(path.join(h, '.codex'));
+    const claudeText = '{\n\t"model": "opus"\n}\n';
+    const codexText = 'model = "o3"\r\n\r\n[tui]\r\nx = 1\r\n';
+    fs.writeFileSync(path.join(h, '.claude', 'settings.json'), claudeText);
+    fs.writeFileSync(path.join(h, '.codex', 'config.toml'), codexText);
+    const installer = new AgentHookInstaller({ home: h, cli: CLI, env: {} });
+    expect(installer.apply('claude', 'uninstall')).toEqual({ ok: true, path: path.join(h, '.claude', 'settings.json') });
+    expect(installer.apply('codex', 'uninstall')).toEqual({ ok: true, path: path.join(h, '.codex', 'config.toml') });
+    expect(fs.readFileSync(path.join(h, '.claude', 'settings.json'), 'utf8')).toBe(claudeText);
+    expect(fs.readFileSync(path.join(h, '.codex', 'config.toml'), 'utf8')).toBe(codexText);
+    expect(fs.readdirSync(path.join(h, '.claude')).concat(fs.readdirSync(path.join(h, '.codex')))).toEqual(['settings.json', 'config.toml']);
+    // Disconnecting with no config file doesn't create one.
+    const empty = home();
+    const none = new AgentHookInstaller({ home: empty, cli: CLI, env: {} });
+    expect(none.apply('claude', 'uninstall').ok).toBe(true);
+    expect(none.apply('codex', 'uninstall').ok).toBe(true);
+    expect(fs.readdirSync(empty)).toEqual([]);
+  });
+
   it('uses CODEX_HOME for Codex when set', () => {
     const h = home();
     const codexHome = path.join(h, 'codex-home');
