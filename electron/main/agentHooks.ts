@@ -329,7 +329,7 @@ export class AgentHookInstaller {
     if ('error' in planned) return { path: file, diff: '', error: planned.error };
     // Diff against the same formatting, so only real changes show.
     let shownBefore = planned.before ?? '';
-    if (agent === 'claude' && planned.before) {
+    if (agent === 'claude' && planned.before?.trim()) {
       shownBefore = `${JSON.stringify(JSON.parse(planned.before), null, 2)}\n`;
     }
     return { path: file, diff: lineDiff(shownBefore.replace(/\r\n/g, '\n').trimEnd(), planned.after.trimEnd()) };

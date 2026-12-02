@@ -162,6 +162,15 @@ describe('B2: installer on disk', () => {
     expect(fs.readFileSync(path.join(bad, '.claude', 'settings.json'), 'utf8')).toBe('{ not json');
   });
 
+  it('previews a settings.json that holds only whitespace like an empty one', () => {
+    const h = home();
+    fs.mkdirSync(path.join(h, '.claude'));
+    fs.writeFileSync(path.join(h, '.claude', 'settings.json'), ' \n');
+    const preview = new AgentHookInstaller({ home: h, cli: CLI, env: {} }).preview('claude', 'install');
+    expect(preview.error).toBeUndefined();
+    expect(preview.diff).toMatch(/^\+.*"hook"/m);
+  });
+
   it('uses CODEX_HOME for Codex when set', () => {
     const h = home();
     const codexHome = path.join(h, 'codex-home');
