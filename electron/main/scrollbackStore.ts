@@ -4,6 +4,17 @@ import path from 'node:path';
 const ID_PATTERN = /^[\w-]{1,128}$/;
 /** A terminal's saved scrollback is never larger than this (it's capped in lines first). */
 export const MAX_SCROLLBACK_BYTES = 4 * 1024 * 1024;
+/** First line of a saved file: the width the text was laid out at (it wraps and moves the cursor at that width). */
+const HEADER = /^unimux-scrollback cols=(\d{1,4})\n/;
+/** Files saved before the header existed came from 80-column PTYs at best: a guess. */
+const DEFAULT_COLS = 80;
+
+export interface SavedScrollback {
+  /** Serialized terminal output (ScreenModel.savedText). */
+  text: string;
+  /** The terminal's width when it was saved. */
+  cols: number;
+}
 
 /**
  * C2: each terminal's scrollback, saved as serialized terminal output in
@@ -18,8 +29,10 @@ export class ScrollbackStore {
     return path.join(this.dir, `${surfaceId}.txt`);
   }
 
-  save(surfaceId: string, text: string): void {
+  save(surfaceId: string, saved: SavedScrollback): void {
     const file = this.file(surfaceId);
+    const cols = Math.max(10, Math.min(9999, Math.floor(saved.cols) || DEFAULT_COLS));
+    const text = `unimux-scrollback cols=${cols}\n${saved.text}`;
     if (Buffer.byteLength(text) > MAX_SCROLLBACK_BYTES) return;
     fs.mkdirSync(this.dir, { recursive: true });
     const tmp = `${file}.tmp`;
@@ -27,13 +40,17 @@ export class ScrollbackStore {
     fs.renameSync(tmp, file);
   }
 
-  load(surfaceId: string): string | null {
+  load(surfaceId: string): SavedScrollback | null {
     if (!ID_PATTERN.test(surfaceId)) return null;
+    let raw: string;
     try {
-      return fs.readFileSync(this.file(surfaceId), 'utf8');
+      raw = fs.readFileSync(this.file(surfaceId), 'utf8');
     } catch {
       return null;
     }
+    const header = HEADER.exec(raw);
+    if (!header) return { text: raw, cols: DEFAULT_COLS };
+    return { text: raw.slice(header[0].length), cols: Math.max(10, Number(header[1])) };
   }
 
   /** Deletes the scrollback of every surface not in `keep` (closed panes). */

@@ -63,19 +63,19 @@ function loadBack(surface: TerminalSurface): TerminalSurface {
 describe('C2: scrollback store', () => {
   it('saves, loads and forgets scrollback per surface', () => {
     const store = new ScrollbackStore(path.join(tmp(), 'scrollback'));
-    store.save('surf_1', 'hello\r\nworld');
-    store.save('surf_2', 'other');
-    expect(store.load('surf_1')).toBe('hello\r\nworld');
+    store.save('surf_1', { text: 'hello\r\nworld', cols: 132 });
+    store.save('surf_2', { text: 'other', cols: 80 });
+    expect(store.load('surf_1')).toEqual({ text: 'hello\r\nworld', cols: 132 });
     store.retain(new Set(['surf_2']));
     expect(store.load('surf_1')).toBeNull();
-    expect(store.load('surf_2')).toBe('other');
+    expect(store.load('surf_2')).toEqual({ text: 'other', cols: 80 });
     store.clear();
     expect(store.load('surf_2')).toBeNull();
   });
 
   it('refuses surface ids that could leave its folder', () => {
     const store = new ScrollbackStore(path.join(tmp(), 'scrollback'));
-    expect(() => store.save('..\\evil', 'x')).toThrow();
+    expect(() => store.save('..\\evil', { text: 'x', cols: 80 })).toThrow();
     expect(store.load('../evil')).toBeNull();
   });
 });

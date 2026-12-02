@@ -12,6 +12,8 @@ export class ScreenModel {
   private readonly serializer = new SerializeAddon();
   /** Number of chunks written so far. */
   seq = 0;
+  /** Set while restored text is parsed at its saved width: the size to return to. */
+  private pendingSize: { cols: number; rows: number } | null = null;
 
   /** `windowsPty`: set for ConPTY output, or a resize can lose lines (see windowsPtyFor). */
   constructor(opts: { cols: number; rows: number; scrollback: number; windowsPty?: WindowsPty }) {
@@ -35,8 +37,35 @@ export class ScreenModel {
     return new Promise((resolve) => this.term.write('', resolve));
   }
 
+  /**
+   * C2: writes saved scrollback at the width it was saved at (it uses relative cursor moves and
+   * wraps at that width), then returns to the current size, or to the latest resize() made
+   * while it was being parsed. Reflow takes care of the width change.
+   */
+  writeRestored(data: string, cols: number): void {
+    this.pendingSize = { cols: this.term.cols, rows: this.term.rows };
+    this.term.resize(Math.max(10, Math.floor(cols)), this.term.rows);
+    this.seq++;
+    this.term.write(data, () => {
+      const size = this.pendingSize;
+      this.pendingSize = null;
+      if (size) this.term.resize(size.cols, size.rows);
+    });
+  }
+
   resize(cols: number, rows: number): void {
-    this.term.resize(cols, rows);
+    if (this.pendingSize) this.pendingSize = { cols, rows };
+    else this.term.resize(cols, rows);
+  }
+
+  /** The size the screen has (or will have, once restored text is parsed). */
+  get size(): { cols: number; rows: number } {
+    return this.pendingSize ?? { cols: this.term.cols, rows: this.term.rows };
+  }
+
+  /** The width the screen is laid out at now. */
+  get cols(): number {
+    return this.term.cols;
   }
 
   /** Whether a full-screen app (vim, less, a TUI) switched to the alternate screen. */

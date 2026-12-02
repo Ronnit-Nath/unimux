@@ -240,8 +240,8 @@ export class HostCore extends EventEmitter {
     for (const sid of ids) {
       if (!all && !dirty.has(sid)) continue;
       try {
-        const text = await this.pty.savedText(sid);
-        if (text) this.scrollback.save(sid, text);
+        const saved = await this.pty.savedText(sid);
+        if (saved?.text) this.scrollback.save(sid, saved);
       } catch (err) {
         this.log(`couldn't save scrollback of ${sid}: ${String(err)}`);
       }

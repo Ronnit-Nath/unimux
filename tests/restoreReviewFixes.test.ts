@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { ScreenModel } from '../electron/main/screenModel';
+import { restoredScreen } from '../electron/main/ptyManager';
+
+/** C2 review fixes: restored scrollback must come back as it was saved. */
+
+describe('C2: restored scrollback width', () => {
+  it('text saved from a wide terminal is replayed at the width it was saved at', async () => {
+    const wide = new ScreenModel({ cols: 160, rows: 24, scrollback: 1000 });
+    // ConPTY sends runs of spaces as cursor moves.
+    wide.write('name\x1b[100Csize\r\nnext line');
+    const saved = await wide.savedText(2000);
+    wide.dispose();
+
+    // A restored PTY starts at 80x24, then the renderer fits it to the pane (160 again).
+    const restored = new ScreenModel({ cols: 80, rows: 24, scrollback: 1000 });
+    restored.writeRestored(restoredScreen(saved, 24), 160);
+    await restored.flush();
+    restored.resize(160, 24);
+    const text = await restored.readScreen(100);
+    restored.dispose();
+    expect(text).toContain(`name${' '.repeat(100)}size`);
+    expect(text).toContain('next line');
+  });
+
+  it('a resize while the restored text is still being parsed wins', async () => {
+    const restored = new ScreenModel({ cols: 80, rows: 24, scrollback: 1000 });
+    restored.writeRestored('x'.repeat(150), 160);
+    restored.resize(100, 30);
+    await restored.flush();
+    const size = restored.size;
+    restored.dispose();
+    expect(size).toEqual({ cols: 100, rows: 30 });
+  });
+});
+
+describe('C2: scrollback files keep their width', () => {
+  it('a file saved before the width was recorded loads at 80 columns', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { ScrollbackStore } = await import('../electron/main/scrollbackStore');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-c2w-'));
+    fs.writeFileSync(path.join(dir, 'surf_old.txt'), 'old text');
+    const store = new ScrollbackStore(dir);
+    expect(store.load('surf_old')).toEqual({ text: 'old text', cols: 80 });
+    store.save('surf_new', { text: 'unimux-scrollback cols=5\nlooks like a header', cols: 120 });
+    expect(store.load('surf_new')).toEqual({ text: 'unimux-scrollback cols=5\nlooks like a header', cols: 120 });
+  });
+});

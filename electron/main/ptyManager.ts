@@ -6,6 +6,7 @@ import * as pty from '@lydell/node-pty';
 import type { IPty } from '@lydell/node-pty';
 import { OscStreamParser, type OscEvent } from './oscParser';
 import { ScreenModel } from './screenModel';
+import type { SavedScrollback } from './scrollbackStore';
 import { ShellTracker, applyShellIntegration, type ShellPhase } from './shellIntegration';
 import { resolveShellProfile } from './shellProfiles';
 import { windowsPtyFor } from '../../src/shared/windowsPty';
@@ -126,7 +127,7 @@ export class PtyManager extends EventEmitter {
   private auth: PaneTokenIssuer | null = null;
   private shellIntegration = { enabled: false, scriptsDir: '' };
   /** C2: saved scrollback for surfaces whose first shell hasn't started yet. */
-  private restored = new Map<string, string>();
+  private restored = new Map<string, SavedScrollback>();
 
   configure(opts: {
     socketPath: string;
@@ -183,7 +184,10 @@ export class PtyManager extends EventEmitter {
     });
     const launch = applyShellIntegration(profile, { ...this.shellIntegration, env: baseEnv });
 
-    const cols = Math.max(10, opts.cols || DEFAULT_COLS);
+    // C2: a restored terminal starts at the width its scrollback was saved at (likely the pane's
+    // width), so the screen isn't narrowed before the renderer fits it (no reflow on Windows 10).
+    const saved = this.restored.get(opts.surfaceId);
+    const cols = Math.max(10, saved?.cols || opts.cols || DEFAULT_COLS);
     const rows = Math.max(4, opts.rows || DEFAULT_ROWS);
     const proc = pty.spawn(launch.executable, launch.args, {
       name: 'xterm-256color',
@@ -207,10 +211,9 @@ export class PtyManager extends EventEmitter {
     };
 
     this.ptys.set(opts.surfaceId, managed);
-    const saved = this.restored.get(opts.surfaceId);
     if (saved !== undefined) {
       this.restored.delete(opts.surfaceId);
-      managed.screen.write(restoredScreen(saved, rows));
+      managed.screen.writeRestored(restoredScreen(saved.text, rows), saved.cols);
     }
 
     proc.onData((data: string) => {
@@ -337,14 +340,16 @@ export class PtyManager extends EventEmitter {
   }
 
   /** C2: show this saved scrollback above the surface's next (first) shell. */
-  setRestoredScrollback(surfaceId: string, saved: string): void {
+  setRestoredScrollback(surfaceId: string, saved: SavedScrollback): void {
     this.restored.set(surfaceId, saved);
   }
 
-  /** C2: the terminal's screen and scrollback to save, or null without a PTY. */
-  async savedText(surfaceId: string): Promise<string | null> {
+  /** C2: the terminal's screen and scrollback to save, with the width it's laid out at, or null without a PTY. */
+  async savedText(surfaceId: string): Promise<SavedScrollback | null> {
     const managed = this.ptys.get(surfaceId);
-    return managed ? managed.screen.savedText(SAVED_SCROLLBACK_LINES) : null;
+    if (!managed) return null;
+    const text = await managed.screen.savedText(SAVED_SCROLLBACK_LINES);
+    return { text, cols: managed.screen.cols };
   }
 
   /** Plain text of the last `lines` lines, as the terminal shows them. */
