@@ -22,6 +22,10 @@ export interface UnimuxApi {
   /** `seq` numbers chunks per surface; a replay covers every chunk up to its own `seq`. */
   onPtyData: (cb: (surfaceId: string, data: string, seq: number) => void) => () => void;
   onPtyExit: (cb: (surfaceId: string, exitCode: number) => void) => () => void;
+  /** B4: the surface's PTY was replaced (Restart / Resume); its chunk numbering starts again. */
+  onPtyReset: (cb: (surfaceId: string) => void) => () => void;
+  /** B4: Restart (a new shell, or the agent again) or Resume (the agent's resume command). */
+  restartSurface: (surfaceId: string, mode: 'restart' | 'resume') => Promise<void>;
 
   // Workspaces & Layout
   createWorkspace: (opts?: { title?: string; cwd?: string; shellProfileId?: string; initialUrl?: string }) => Promise<void>;
@@ -127,6 +131,13 @@ const api: UnimuxApi = {
     ipcRenderer.on('pty:exit', handler);
     return () => ipcRenderer.removeListener('pty:exit', handler);
   },
+
+  onPtyReset: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, surfaceId: string) => cb(surfaceId);
+    ipcRenderer.on('pty:reset', handler);
+    return () => ipcRenderer.removeListener('pty:reset', handler);
+  },
+  restartSurface: (surfaceId, mode) => ipcRenderer.invoke('pty:restart', surfaceId, mode),
 
   createWorkspace: (opts) => ipcRenderer.invoke('mux:create-workspace', opts),
   selectWorkspace: (workspaceId) => ipcRenderer.invoke('mux:select-workspace', workspaceId),

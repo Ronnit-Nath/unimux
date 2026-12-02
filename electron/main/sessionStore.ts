@@ -82,6 +82,8 @@ export class SessionStore {
           delete (restored as { shell?: unknown }).shell;
           delete (restored as { programTitle?: unknown }).programTitle;
           delete (restored as { agent?: unknown }).agent;
+          // A restored pane runs a new shell: no exit bar from the last run (B4).
+          delete (restored as { lastExitCode?: unknown }).lastExitCode;
           validSurfaces[id] = restored;
         }
       }

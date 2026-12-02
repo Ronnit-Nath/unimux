@@ -22,6 +22,8 @@ interface TerminalEntry {
    */
   attach: 'none' | 'pending' | 'done';
   replaySeq: number;
+  /** Bumped when the pane's PTY is replaced (B4 restart), so a stale attach is dropped. */
+  attachGen: number;
   pendingChunks: Array<{ data: string; seq: number }>;
   resizeTimer: number | null;
   lastCols: number;
@@ -37,6 +39,7 @@ class TerminalRegistry {
 
   constructor() {
     // Main writes the "[Process exited ...]" notice into the stream itself.
+    window.unimux.onPtyReset?.((surfaceId) => this.resetPty(surfaceId));
     window.unimux.onPtyData((surfaceId, data, seq) => {
       const entry = this.entries.get(surfaceId);
       if (!entry) return; // not mounted: the replay on attach will include it
@@ -158,6 +161,7 @@ class TerminalRegistry {
       hostEl,
       opened: false,
       attach: 'none',
+      attachGen: 0,
       replaySeq: 0,
       pendingChunks: [],
       resizeTimer: null,
@@ -174,9 +178,10 @@ class TerminalRegistry {
   private async attachToPty(entry: TerminalEntry): Promise<void> {
     if (entry.attach !== 'none') return;
     entry.attach = 'pending';
+    const gen = entry.attachGen;
     try {
       const { replay, seq } = await window.unimux.ptyAttach(entry.surfaceId);
-      if (this.entries.get(entry.surfaceId) !== entry) return;
+      if (this.entries.get(entry.surfaceId) !== entry || entry.attachGen !== gen) return;
       if (replay) entry.terminal.write(replay);
       entry.replaySeq = seq;
     } catch {
@@ -187,6 +192,21 @@ class TerminalRegistry {
       if (chunk.seq > entry.replaySeq) entry.terminal.write(chunk.data);
     }
     entry.pendingChunks = [];
+  }
+
+  /**
+   * B4: main replaced this pane's PTY (Restart / Resume). Its chunks count from 1 again, so
+   * clear the terminal and attach to the new screen.
+   */
+  resetPty(surfaceId: string): void {
+    const entry = this.entries.get(surfaceId);
+    if (!entry) return; // not mounted: it attaches to the new PTY when it mounts
+    entry.attachGen++;
+    entry.terminal.reset();
+    entry.attach = 'none';
+    entry.replaySeq = 0;
+    entry.pendingChunks = [];
+    void this.attachToPty(entry);
   }
 
   attach(

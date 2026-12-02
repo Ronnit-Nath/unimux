@@ -162,7 +162,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Escalation: if an agent waits more than N minutes (default 5), notify again once.
   - Check: an E2E test where `unimux status waiting` from a pane triggers the ring, badge, drawer entry and taskbar flash.
 
-- [ ] **B4. Exited agents**
+- [x] **B4. Exited agents**
   - When a pane's process exits, keep the pane and its output.
   - Show a bar with the exit code and Restart, Resume (runs the agent's resume command, e.g. `claude --continue`) and Close buttons.
 

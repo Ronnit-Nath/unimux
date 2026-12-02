@@ -14,6 +14,7 @@ import type { PaneNode, Surface } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { BrowserSurfaceView } from './BrowserSurface';
+import { ExitBar } from './ExitBar';
 import { StateGlyph, stateLabel } from './StateGlyph';
 import { TerminalSurfaceView } from './TerminalSurface';
 
@@ -392,6 +393,8 @@ export const PaneView: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {activeSurface?.type === 'terminal' && <ExitBar surface={activeSurface} />}
     </div>
   );
 };

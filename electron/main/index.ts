@@ -32,6 +32,7 @@ import { MuxStateManager, sanitizeRendererSurfacePatch } from './muxState';
 import type { OscEvent } from './oscParser';
 import { PaneStateTracker } from './paneStates';
 import { PtyManager } from './ptyManager';
+import { restartSurface } from './restartSurface';
 import {
   BROWSER_PARTITION,
   decidePermission,
@@ -335,6 +336,25 @@ function registerIpcHandlers(): void {
     paneStates.input(surfaceId, data);
   });
 
+  // B4: the exit bar's Restart / Resume.
+  ipcHandle('pty:restart', (surfaceId: string, mode: 'restart' | 'resume') =>
+    restartSurface(
+      {
+        mux: muxState!,
+        pty: {
+          isRunning: (sid) => ptyManager.isRunning(sid),
+          kill: (sid) => ptyManager.kill(sid),
+          write: (sid, data) => ptyManager.write(sid, data),
+          waitForPrompt: (sid) => waitForPrompt(sid, 8000),
+        },
+        forgetState: (sid) => paneStates.forget(sid),
+        notifyReset: (sid) => sendToRenderer('pty:reset', sid),
+      },
+      surfaceId,
+      mode,
+    ),
+  );
+
   ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
     ptyManager.resize(surfaceId, cols, rows);
   });
@@ -543,6 +563,22 @@ function registerIpcHandlers(): void {
       if (wc.isDevToolsOpened()) wc.closeDevTools();
       else wc.openDevTools({ mode: 'bottom' });
     }
+  });
+}
+
+/** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */
+function waitForPrompt(surfaceId: string, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      ptyManager.off('shell', onShell);
+      resolve();
+    };
+    const onShell = (sid: string, change: ShellChange) => {
+      if (sid === surfaceId && change.phase === 'prompt') done();
+    };
+    const timer = setTimeout(done, ms);
+    ptyManager.on('shell', onShell);
   });
 }
 

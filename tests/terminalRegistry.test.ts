@@ -10,6 +10,7 @@ class FakeTerminal {
   paste = vi.fn();
   write = vi.fn();
   writeln = vi.fn();
+  reset = vi.fn();
   constructor() {
     terminals.push(this);
   }
@@ -33,6 +34,7 @@ vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: FakeAddon }));
 const unimux = {
   onPtyData: vi.fn(),
   onPtyExit: vi.fn(),
+  onPtyReset: vi.fn(),
   ptyWrite: vi.fn(),
   ptyAttach: vi.fn(async () => ({ replay: '', seq: 0, exited: false })),
 };
@@ -170,5 +172,25 @@ describe('attaching to a PTY main already runs (A4)', () => {
     onData('surf_attach', 'five-again', 5); // late duplicate
     onData('surf_attach', 'seven', 7);
     expect(term.write.mock.calls.map((c) => c[0])).toEqual(['SCREEN', 'six', 'seven']);
+  });
+});
+
+describe('B4: a restarted pane starts over in the same terminal', () => {
+  it('resets the terminal and re-attaches, so output from the new shell (seq from 1) shows', async () => {
+    unimux.ptyAttach.mockImplementationOnce(async () => ({ replay: 'OLD', seq: 900, exited: true }));
+    const surface: TerminalSurface = { id: 'surf_restart', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
+    const term = terminals.at(-1)!;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(term.write.mock.calls.map((c) => c[0])).toEqual(['OLD']);
+
+    const onReset = unimux.onPtyReset.mock.calls[0][0] as (sid: string) => void;
+    const onData = unimux.onPtyData.mock.calls[0][0] as (sid: string, data: string, seq: number) => void;
+    unimux.ptyAttach.mockImplementationOnce(async () => ({ replay: 'NEW', seq: 1, exited: false }));
+    onReset('surf_restart');
+    expect(term.reset).toHaveBeenCalled();
+    onData('surf_restart', 'prompt', 2);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(term.write.mock.calls.map((c) => c[0])).toEqual(['OLD', 'NEW', 'prompt']);
   });
 });

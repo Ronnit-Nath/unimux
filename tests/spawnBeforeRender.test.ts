@@ -11,6 +11,7 @@ import { MuxStateManager } from '../electron/main/muxState';
 import { PtyManager } from '../electron/main/ptyManager';
 import { SessionStore } from '../electron/main/sessionStore';
 import { detectShellProfiles } from '../electron/main/shellProfiles';
+import { restartSurface } from '../electron/main/restartSurface';
 import { terminalSurfaceEntries, wireSurfacesToPtys } from '../electron/main/surfaceLifecycle';
 import { findPane } from '../src/shared/splitTree';
 
@@ -110,4 +111,38 @@ describe('A4: main spawns PTYs when surfaces are created', () => {
     };
     expect(pty.has(res.surfaceId)).toBe(false);
   });
+
+  it('B4: a pane whose shell exited keeps its output, and Restart starts a new shell in it', async () => {
+    const { mux, pty } = setup();
+    pty.on('exit', (sid: string, code: number) => mux.updateSurface(sid, { lastExitCode: code }));
+    const ws = mux.getActiveWorkspace();
+    const sid = findPane(ws.root, ws.focusedPaneId)!.activeSurfaceId;
+    const paneId = ws.focusedPaneId;
+    expect(await waitFor(() => pty.isRunning(sid))).toBe(true);
+    pty.write(sid, 'echo before-exit\r');
+    expect(await waitFor(async () => (await pty.readScreen(sid)).includes('before-exit'))).toBe(true);
+    pty.write(sid, 'exit 3\r');
+    expect(await waitFor(() => (mux.getSurface(sid) as { lastExitCode?: number }).lastExitCode === 3)).toBe(true);
+    // The pane and its output stay.
+    expect(findPane(mux.getActiveWorkspace().root, paneId)?.surfaceIds).toContain(sid);
+    expect(await pty.readScreen(sid)).toContain('[Process exited with code 3]');
+
+    const resets: string[] = [];
+    await restartSurface(
+      {
+        mux,
+        pty: { isRunning: (s) => pty.isRunning(s), kill: (s) => pty.kill(s), write: (s, d) => pty.write(s, d), waitForPrompt: async () => {} },
+        forgetState: () => {},
+        notifyReset: (s) => resets.push(s),
+      },
+      sid,
+      'restart',
+    );
+    expect(resets).toEqual([sid]);
+    expect(pty.isRunning(sid)).toBe(true);
+    expect((mux.getSurface(sid) as { lastExitCode?: number }).lastExitCode).toBeUndefined();
+    pty.write(sid, 'echo after-restart\r');
+    expect(await waitFor(async () => (await pty.readScreen(sid)).includes('after-restart'))).toBe(true);
+    expect(await pty.readScreen(sid)).not.toContain('before-exit');
+  }, 40000);
 });
