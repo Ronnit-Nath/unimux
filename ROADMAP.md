@@ -79,6 +79,51 @@ Electron + React + TypeScript + xterm.js + node-pty.
     5. Prompt patterns on the last screen lines (from the A4 screen model): `[y/n]`, `(y/N)`, "Apply this edit?", "❯ Yes", "Do you want to".
   - The detector is read-only and stores only the state label and a one-line message, never screen content.
   - Tests: each source on its own, and priority when sources disagree.
+  - **UI for states.** These are additions, not a redesign. The current design, themes, layout, sidebar and settings keep working as they are, and nothing existing is removed.
+    - **Clay theme**, added as one more theme (not the default). Colour carries state only. The tokens apply to the UI and to the terminal background and foreground:
+
+      | Token | Value | Token | Value |
+      | --- | --- | --- | --- |
+      | bg | `#141413` | focus | `#D97757` |
+      | side | `#191917` | wait | `#EBCB8B` |
+      | surface | `#1F1E1C` | run | `#8DB89A` |
+      | rule | `#2B2A27` | err | `#E86A9A` |
+      | rule2 | `#393833` | on | `#141413` |
+      | sel | `#2A2420` | wait-tint | `rgba(235,203,139,0.07)` |
+      | fg | `#ECEAE2` | wait-line | `rgba(235,203,139,0.35)` |
+      | dim | `#9C9A92` | | |
+      | faint | `#5E5D58` | | |
+
+      Every existing theme also gets wait, run, err, on, wait-tint and wait-line tokens, so the state UI below works in every theme.
+    - **Typography setting** for the whole app, terminal included. The current font stays as an option.
+      - The new option is JetBrains Mono, bundled with the app, falling back to `ui-monospace, Consolas, monospace`, in weights 400, 600 and 700. Base size 13px, line-height 1.6.
+      - Header: 13px, with "unimux" in weight 700, focus colour and letter-spacing 0.02em; the right side is 12px.
+      - Status bar: 12px.
+      - Sidebar section labels (AGENTS, KEYS): 11px, uppercase, letter-spacing 0.12em, dim.
+      - Card title: 13px, weight 600. Card message: 12px, line-height 1.5. Card meta: 11.5px, dim.
+      - Pane titles and tab labels: 12px.
+      - Counts use tabular numbers.
+    - **Header.**
+      - Left: "unimux / <workspace name>".
+      - Right: "N agents" in dim, and a "N need you" pill, shown only when N > 0. The pill has a wait-colour background, on-colour text, bold, fully rounded. Clicking it is B4.
+    - **Bottom status bar.**
+      - Full width, 32px tall, surface background, with a rule line on top.
+      - Left: a mode block (focus background, on-colour text, bold), then the workspace name and "pane n of m" in dim.
+      - Right: "1 waiting · 1 running · 1 error · 1 idle". Each number uses its state colour and the words are dim. Clicking a count is B4.
+    - **Sidebar.** The current sidebar is kept with everything it has today; the AGENTS section and the KEYS section are added to it. It takes ideas from the terminal version but doesn't copy it.
+      - About 300px wide by default and resizable, with the side background and a rule line on the right.
+      - The workspace list stays as today, with an AGENTS section under the active workspace.
+      - One card per agent, with padding 12px 14px, radius 10px and a 4px gap between rows:
+        - Row 1: the name (weight 600), with the state glyph on the right (● wait, spinner run, ✕ err, ○ idle), or a small rounded count badge for unread alerts.
+        - Row 2: a one-line status message (e.g. "Waiting on you: apply an edit to users.ts?"), truncated with an ellipsis.
+        - Row 3 (meta, dim): agent · branch · time in state.
+      - Card styles:
+        - Waiting: wait-tint background and wait-line border.
+        - Focused: sel background, focus border, and the name in the focus colour.
+        - Idle: the whole card dim.
+        - Error: an err badge.
+      - At the bottom, a KEYS section with the 4 most useful shortcuts. It reads the live shortcut map, so rebinding a key updates it.
+    - Tests: theme tokens are complete for every theme, the typography setting switches fonts, header and status bar counts match the pane states, and the KEYS section follows rebinding.
 
 - [ ] **B2. Claude Code and Codex integration**
   - Settings button "Connect Claude Code": shows a diff, backs up `~/.claude/settings.json`, then adds hooks:
@@ -91,8 +136,24 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Hooks do nothing outside Unimux.
   - Tests: install, uninstall, re-install without duplicates, existing user hooks preserved.
 
-- [ ] **B3. Getting your attention**
+- [ ] **B3. Agent teams in panes**
+  - **Launch.** `unimux claude-teams`, and a toggle in Settings, start Claude Code with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` and teammate mode set to tmux, with a tmux shim first on `PATH` in that pane.
+  - **The tmux shim** translates the tmux commands Claude Code uses into control-pipe calls: `split-window`, `send-keys`, `capture-pane`, `list-panes`, `kill-pane` and `display-message`.
+    - Each teammate opens as a native unimux pane in the same workspace. Teammate panes are tiled automatically and grouped under the lead pane.
+  - **States.** Teammate panes get full agent states, badges and notifications (B1, B4).
+  - **Permissions.** This uses the per-pane permission model (A2). The lead pane gets a "spawn panes" permission for this session only, which is narrower than "Allow Control of Other Panes".
+  - **Our own implementation.** Before building, check Claude Code's agent-teams docs for the exact tmux commands, arguments, output formats and env vars it relies on, and build the shim from those.
+  - **Other agents.** Add `unimux spawn --title <t> -- <command>`, which starts any command in a new pane. It doesn't exist yet.
+  - Tests:
+    - Each tmux command maps to the right control-pipe call and prints what Claude Code expects.
+    - Teammates land in the lead's workspace, tiled.
+    - The spawn permission ends with the session and doesn't allow control of other panes.
+
+- [ ] **B4. Getting your attention**
   - Waiting pane: amber ring that pulses (static ring with reduced motion). Sidebar card badge with the message.
+  - The waiting pulse (pane ring and sidebar card border) animates opacity only: 2.4s, ease-in-out, and static with reduced motion. Nothing else in the state UI animates.
+  - Clicking the header's "N need you" pill jumps to the oldest waiting agent, the same as `Ctrl+Shift+J`.
+  - Clicking a count in the status bar (waiting, running, error, idle) filters to or jumps between the panes in that state.
   - Jump to waiting: `Ctrl+Shift+J`, cycling oldest first. (`Ctrl+Shift+U` stays as jump to latest unread.)
   - Notification drawer (`Ctrl+Shift+I`): pane, message and time for each alert. Enter or click jumps to the pane. Mark read; clear all.
   - When the window isn't focused: Windows toast (clicking it focuses the pane) and taskbar flash (`BrowserWindow.flashFrame`). Optional sound.
@@ -100,7 +161,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Escalation: if an agent waits more than N minutes (default 5), notify again once.
   - Check: an E2E test where `unimux status waiting` from a pane triggers the ring, badge, drawer entry and taskbar flash.
 
-- [ ] **B4. Exited agents**
+- [ ] **B5. Exited agents**
   - When a pane's process exits, keep the pane and its output.
   - Show a bar with the exit code and Restart, Resume (runs the agent's resume command, e.g. `claude --continue`) and Close buttons.
 
@@ -257,7 +318,7 @@ Note: the current bindings take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, 
 
 | Keys | Action | Item |
 | --- | --- | --- |
-| `Ctrl+Shift+J` | Jump to waiting agent (oldest first) | B3 |
+| `Ctrl+Shift+J` | Jump to waiting agent (oldest first) | B4 |
 | `Ctrl+Shift+N` | New agent + worktree | D1 |
 | `Ctrl+Shift+A` | Fleet view | D2 |
 | `Ctrl+Shift+G` | Search all panes | E5 |
