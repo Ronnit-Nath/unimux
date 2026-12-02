@@ -217,6 +217,23 @@ body,
   flex-shrink: 0;
 }
 
+.state-spinner {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  box-sizing: border-box;
+  animation: stateSpin 0.9s linear infinite;
+}
+
+@keyframes stateSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .agent-card {
   position: relative;
   display: flex;
@@ -322,7 +339,8 @@ body,
 
 @media (prefers-reduced-motion: reduce) {
   .pane-waiting-ring::after,
-  .agent-card[data-state="waiting"]::after {
+  .agent-card[data-state="waiting"]::after,
+  .state-spinner {
     animation: none;
   }
 }

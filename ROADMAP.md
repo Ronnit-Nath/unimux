@@ -152,7 +152,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 - [x] **B3. Getting your attention**
   - Waiting pane: wait-colour ring that pulses (static ring with reduced motion). Sidebar card badge with the message.
-  - The waiting pulse (pane ring and sidebar card border) animates opacity only: 2.4s, ease-in-out, and static with reduced motion. Nothing else in the state UI animates.
+  - The waiting pulse (pane ring and sidebar card border) animates opacity only: 2.4s, ease-in-out, and static with reduced motion. The only other motion is the running spinner (transform only, static with reduced motion).
   - Jump to waiting: `Ctrl+Shift+J`, cycling oldest first. (`Ctrl+Shift+U` stays as jump to latest unread.)
   - Clicking the header's "N need you" pill does the same as `Ctrl+Shift+J`.
   - Clicking a count in the status bar (waiting, running, error, idle) moves focus to the next pane in that state, cycling oldest first, like `Ctrl+Shift+J` does for waiting panes.

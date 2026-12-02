@@ -13,7 +13,10 @@ export function stateLabel(state: PaneState): string {
   return LABELS[state];
 }
 
-/** ● wait, ◐ run, ✕ err, ○ idle, in the state's colour. Static: only the waiting pulse animates. */
+/**
+ * ● wait, a spinner for run, ✕ err, ○ idle, in the state's colour. The spinner rotates
+ * (transform only) and stops with reduced motion; the other glyphs are static.
+ */
 export const StateGlyph: React.FC<{ state: PaneState; size?: number }> = ({ state, size }) => (
   <span
     className="state-glyph"
@@ -23,6 +26,6 @@ export const StateGlyph: React.FC<{ state: PaneState; size?: number }> = ({ stat
     title={LABELS[state]}
     style={{ color: STATE_COLORS[state], ...(size ? { fontSize: size } : {}) }}
   >
-    {STATE_GLYPHS[state]}
+    {state === 'running' ? <span className="state-spinner" aria-hidden="true" /> : STATE_GLYPHS[state]}
   </span>
 );

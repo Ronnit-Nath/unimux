@@ -3,7 +3,7 @@ import type { MuxStateSnapshot, PaneState, TerminalSurface, Workspace } from './
 
 export const PANE_STATES: readonly PaneState[] = ['waiting', 'running', 'error', 'idle'];
 
-/** Glyph per state. Running uses a static spinner glyph: only the waiting pulse animates (B3). */
+/** Text glyph per state. The UI draws running as an animated spinner (StateGlyph); ◐ is its text form. */
 export const STATE_GLYPHS: Record<PaneState, string> = {
   waiting: '●',
   running: '◐',
