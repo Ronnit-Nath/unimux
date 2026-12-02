@@ -36,19 +36,14 @@ export class SessionStore {
       if (!fs.existsSync(this.settingsPath)) {
         return { ...DEFAULT_SETTINGS };
       }
-      const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<AppSettings>;
+      // The file may be hand-edited or damaged: the same checks as a renderer patch (types,
+      // enums, clamped numbers), so e.g. "restoreScrollback": "false" can't count as on.
+      const raw: unknown = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8'));
       return {
         ...DEFAULT_SETTINGS,
-        ...raw,
-        fontSize: clampNumber(raw.fontSize, 9, 28, DEFAULT_SETTINGS.fontSize),
-        lineHeight: clampNumber(raw.lineHeight, 1.0, 2.2, DEFAULT_SETTINGS.lineHeight),
-        scrollback: clampNumber(raw.scrollback, 500, 100000, DEFAULT_SETTINGS.scrollback),
-        sidebarWidth: clampNumber(raw.sidebarWidth, 180, 520, DEFAULT_SETTINGS.sidebarWidth),
-        escalationMinutes: clampNumber(raw.escalationMinutes, 1, 120, DEFAULT_SETTINGS.escalationMinutes),
-        shortcuts: sanitizeShortcutOverrides(raw.shortcuts),
-        agentProcessNames:
-          sanitizeAgentNames(raw.agentProcessNames) ?? [...DEFAULT_SETTINGS.agentProcessNames],
-        uiFont: raw.uiFont === 'jetbrains-mono' ? 'jetbrains-mono' : 'default',
+        shortcuts: {},
+        agentProcessNames: [...DEFAULT_SETTINGS.agentProcessNames],
+        ...sanitizeSettingsPatch(raw),
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
