@@ -26,6 +26,7 @@ import { removeControlFile, writeControlFile } from './controlFile';
 import { ControlServer, createControlSocketPath } from './controlServer';
 import { MuxStateManager, sanitizeRendererSurfacePatch } from './muxState';
 import type { OscEvent } from './oscParser';
+import { PaneStateTracker } from './paneStates';
 import { PtyManager } from './ptyManager';
 import {
   BROWSER_PARTITION,
@@ -60,6 +61,9 @@ let controlFilePath: string | null = null;
 let rendererTarget: RendererTarget | null = null;
 
 const ptyManager = new PtyManager();
+// B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
+const paneStates = new PaneStateTracker({ readScreen: (sid) => ptyManager.readScreen(sid, 40) });
+let paneStateTimer: NodeJS.Timeout | null = null;
 const processSnapshotter = new ProcessSnapshotter();
 const shortcutRouter = new ShortcutRouter();
 const pendingBrowserRequests = new Map<
@@ -314,6 +318,7 @@ function registerIpcHandlers(): void {
 
   ipcOn('pty:write', (surfaceId: string, data: string) => {
     ptyManager.write(surfaceId, data);
+    paneStates.input(surfaceId, data);
   });
 
   ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
@@ -506,9 +511,11 @@ function registerIpcHandlers(): void {
 function wirePtyEvents(): void {
   ptyManager.on('data', (surfaceId: string, data: string, seq: number) => {
     sendToRenderer('pty:data', surfaceId, data, seq);
+    paneStates.output(surfaceId, data.length);
   });
 
   ptyManager.on('shell', (surfaceId: string, change: ShellChange) => {
+    paneStates.shell(surfaceId, change);
     const surface = muxState?.getSurface(surfaceId);
     if (!surface || surface.type !== 'terminal') return;
     const lastExitCode = change.exitCode ?? surface.shell?.lastExitCode;
@@ -525,6 +532,7 @@ function wirePtyEvents(): void {
 
   ptyManager.on('exit', (surfaceId: string, exitCode: number) => {
     muxState?.updateSurface(surfaceId, { lastExitCode: exitCode });
+    paneStates.exit(surfaceId, exitCode);
     sendToRenderer('pty:exit', surfaceId, exitCode);
   });
 
@@ -543,6 +551,7 @@ function wirePtyEvents(): void {
         muxState.setProgress(workspaceId, ev.progress);
       }
     } else if (ev.type === 'notify') {
+      paneStates.oscNotify(surfaceId, ev.body || ev.title, ev.level);
       const item = muxState.addNotification({
         workspaceId,
         surfaceId,
@@ -553,7 +562,9 @@ function wirePtyEvents(): void {
       if (muxState.getSettings().desktopNotifications && (!mainWindow?.isFocused() || !item.read)) {
         showDesktopNotification(item.title, item.body);
       }
-    } else if (ev.type === 'bell' && muxState.getSettings().bellTriggersNotification) {
+    } else if (ev.type === 'bell') {
+      paneStates.bell(surfaceId);
+      if (!muxState.getSettings().bellTriggersNotification) return;
       const activeWs = muxState.getActiveWorkspace();
       if (activeWs.id !== workspaceId) {
         muxState.addNotification({
@@ -584,7 +595,11 @@ function startMetadataPolling(): void {
       // Shells idle at their prompt have nothing in front: refresh the process table rarely.
       const phases = workspaces.flatMap((w) => w.surfaces.map((s) => ptyManager.getShellPhase(s.surfaceId)));
       if (shouldPollProcessTree(phases, tick++)) processes = await processSnapshotter.snapshot();
-      muxState.setMetadata(await collectWorkspaceMetadata(workspaces, processes));
+      const metadata = await collectWorkspaceMetadata(workspaces, processes, muxState.getSettings().agentProcessNames);
+      muxState.setMetadata(metadata);
+      for (const ws of workspaces) {
+        for (const s of ws.surfaces) paneStates.foreground(s.surfaceId, metadata[ws.id]?.agents?.[s.surfaceId]);
+      }
     } catch {
       // Ignore polling error
     } finally {
@@ -643,6 +658,7 @@ app.whenReady().then(async () => {
     },
     onBrowserBridge: forwardBrowserBridge,
     onConfirmBrowserEval: confirmBrowserEval,
+    onPaneReport: (surfaceId, state, message) => paneStates.report(surfaceId, state, message),
   }, { auth: controlAuth, socketPath });
 
   ptyManager.configure({
@@ -669,9 +685,14 @@ app.whenReady().then(async () => {
   // Shells start once the pipe is up. Subscribed before the renderer forwarder, so every
   // terminal surface has its PTY by the time the renderer hears about it.
   wireSurfacesToPtys(muxState, ptyManager);
+  paneStates.on('change', (surfaceId: string, status) => muxState?.setSurfaceAgent(surfaceId, status));
   muxState.on('changed', (snapshot) => {
+    paneStates.retain(new Set(Object.keys(snapshot.surfaces)));
     sendToRenderer('mux:state', snapshot);
   });
+  paneStateTimer = setInterval(() => {
+    if (paneStates.hasLiveAgents()) void paneStates.tick();
+  }, 500);
   registerIpcHandlers();
   createWindow();
   startMetadataPolling();
@@ -683,6 +704,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   if (metadataTimer) clearInterval(metadataTimer);
+  if (paneStateTimer) clearInterval(paneStateTimer);
   processSnapshotter.dispose();
   muxState?.flushSave();
   controlServer?.stop();

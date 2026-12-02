@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/shortcuts';
+import { terminalFontFamily } from '@shared/typography';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 
 interface TerminalEntry {
@@ -63,7 +64,7 @@ class TerminalRegistry {
 
     const terminal = new Terminal({
       allowProposedApi: true,
-      fontFamily: settings.fontFamily,
+      fontFamily: terminalFontFamily(settings),
       fontSize: settings.fontSize,
       lineHeight: settings.lineHeight,
       cursorStyle: settings.cursorStyle,
@@ -264,7 +265,7 @@ class TerminalRegistry {
       this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {});
     }
     for (const entry of this.entries.values()) {
-      entry.terminal.options.fontFamily = settings.fontFamily;
+      entry.terminal.options.fontFamily = terminalFontFamily(settings);
       entry.terminal.options.fontSize = settings.fontSize;
       entry.terminal.options.lineHeight = settings.lineHeight;
       entry.terminal.options.cursorStyle = settings.cursorStyle;

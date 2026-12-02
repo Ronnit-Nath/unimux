@@ -15,6 +15,7 @@ import {
   Copy,
   X,
 } from 'lucide-react';
+import { agentEntries } from '@shared/paneStates';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 
@@ -41,6 +42,8 @@ export const TitleBar: React.FC = () => {
   const unreadTotal = snapshot.notifications.filter((n) => !n.read).length;
   const sidebarCollapsed = snapshot.settings.sidebarCollapsed;
   const activeMeta = activeWs ? snapshot.metadata[activeWs.id] : undefined;
+  const agents = agentEntries(snapshot);
+  const needYou = agents.filter((a) => a.surface.agent!.state === 'waiting').length;
 
   return (
     <header
@@ -78,8 +81,11 @@ export const TitleBar: React.FC = () => {
               display: 'inline-block',
             }}
           />
-          <span style={{ fontWeight: 600, fontSize: 12.5, letterSpacing: '-0.01em', color: 'var(--text-primary)' }}>
-            Unimux
+          <span
+            data-testid="brand"
+            style={{ fontWeight: 700, fontSize: 13, letterSpacing: '0.02em', color: 'var(--accent)' }}
+          >
+            unimux
           </span>
         </div>
 
@@ -88,8 +94,8 @@ export const TitleBar: React.FC = () => {
             <span style={{ color: 'var(--text-muted)' }}>/</span>
             <span
               style={{
-                fontSize: 12,
-                color: 'var(--text-secondary)',
+                fontSize: 13,
+                color: 'var(--text-primary)',
                 maxWidth: 220,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -150,6 +156,18 @@ export const TitleBar: React.FC = () => {
       {/* Right: Quick Actions + Window Controls */}
       <div className="app-no-drag" style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, paddingRight: 8 }}>
+          <div className="tabular" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginRight: 8 }}>
+            {agents.length > 0 && (
+              <span data-testid="agent-count" style={{ color: 'var(--text-secondary)' }}>
+                {agents.length} {agents.length === 1 ? 'agent' : 'agents'}
+              </span>
+            )}
+            {needYou > 0 && (
+              <span data-testid="need-you" className="need-you-pill">
+                {needYou} need you
+              </span>
+            )}
+          </div>
           <button
             type="button"
             className="icon-btn"

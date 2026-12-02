@@ -15,6 +15,7 @@ import { WORKSPACE_COLORS } from '@shared/themes';
 import type { Workspace } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+import { AgentsSection, KeysSection } from './AgentsSection';
 
 function formatPathShort(p: string): string {
   if (!p) return '';
@@ -48,7 +49,7 @@ export const Sidebar: React.FC = () => {
     let latest = startW;
 
     const onMove = (ev: PointerEvent) => {
-      latest = Math.min(460, Math.max(200, startW + (ev.clientX - startX)));
+      latest = Math.min(520, Math.max(180, startW + (ev.clientX - startX)));
       setResizingWidth(latest);
     };
     const onUp = () => {
@@ -278,8 +279,8 @@ export const Sidebar: React.FC = () => {
           const lastLog = ws.logs?.[ws.logs.length - 1];
 
           return (
+            <React.Fragment key={ws.id}>
             <WorkspaceCard
-              key={ws.id}
               workspace={ws}
               index={index}
               isActive={isActive}
@@ -332,9 +333,13 @@ export const Sidebar: React.FC = () => {
                 setDropIndex(null);
               }}
             />
+            {isActive && <AgentsSection workspace={ws} />}
+            </React.Fragment>
           );
         })}
       </div>
+
+      <KeysSection />
 
       {/* Footer Socket Indicator */}
       <div

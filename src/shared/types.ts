@@ -4,6 +4,34 @@ export type FocusDirection = 'left' | 'right' | 'up' | 'down';
 
 export type SurfaceType = 'terminal' | 'browser';
 
+/** B1 pane states. Only agent panes have one (see AgentStatus). */
+export type PaneState = 'waiting' | 'running' | 'error' | 'idle';
+
+/**
+ * Which detector source decided a pane's state (ROADMAP B1, in priority order):
+ * 'report' (unimux status / notify from the pane), 'notify' (OSC 9/99/777, BEL),
+ * 'process' (agent in front / its exit code), 'prompt' (a prompt pattern on screen),
+ * 'quiet' (output stopped after a burst).
+ */
+export type PaneStateSource = 'report' | 'notify' | 'process' | 'prompt' | 'quiet';
+
+/**
+ * An agent pane's state. Holds only a label and a one-line message, never screen content.
+ * Not saved: a restored pane starts a new shell.
+ */
+export interface AgentStatus {
+  state: PaneState;
+  /** One line, at most 160 characters. */
+  message?: string;
+  source: PaneStateSource;
+  /** The agent program seen in front ("claude"), when known. */
+  agentName?: string;
+  /** When the pane entered `state`. */
+  since: number;
+  /** Set while the agent has exited (B4): its exit code, when the shell reported one. */
+  exit?: { code?: number; at: number };
+}
+
 export interface TerminalSurface {
   id: string;
   type: 'terminal';
@@ -31,6 +59,8 @@ export interface TerminalSurface {
    * and the last finished command's exit code. Absent until the shell reports. Not saved.
    */
   shell?: { phase: 'prompt' | 'running'; lastExitCode?: number; changedAt: number };
+  /** B1: set once the pane runs an agent or reports its state. Not saved. */
+  agent?: AgentStatus;
   createdAt: number;
 }
 
@@ -101,6 +131,8 @@ export interface WorkspaceMetadata {
   git?: GitStatusInfo;
   ports: number[];
   activeProcess?: string;
+  /** Known agent program in front per terminal surface (B1), from the same process snapshot. */
+  agents?: Record<string, string>;
   /** Foreground process name per terminal surface (absent while the shell itself is in front). */
   foreground?: Record<string, string>;
 }
@@ -165,6 +197,10 @@ export interface AppSettings {
   shellIntegration: boolean;
   /** Per-action key overrides (see src/shared/shortcuts.ts). `[]` unbinds an action. */
   shortcuts: Record<string, string[]>;
+  /** Program names that make a terminal an agent pane (B1), lowercase without ".exe". */
+  agentProcessNames: string[];
+  /** App font (B1): 'default' keeps today's fonts; 'jetbrains-mono' uses the bundled font everywhere. */
+  uiFont: 'default' | 'jetbrains-mono';
 }
 
 export interface MuxStateSnapshot {
@@ -200,6 +236,12 @@ export interface ThemePalette {
     warning: string;
     danger: string;
     unreadRing: string;
+    /** Text on a state-coloured background (B1 token "on"). */
+    onState: string;
+    /** Background of a waiting card (B1 token "wait-tint"). */
+    waitTint: string;
+    /** Border of a waiting card (B1 token "wait-line"). */
+    waitLine: string;
   };
   terminal: {
     background: string;

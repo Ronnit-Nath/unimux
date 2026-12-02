@@ -364,6 +364,29 @@ export function pickForeground(rootPid: number, entries: ProcessEntry[]): string
   }
 }
 
+/**
+ * The first known agent (B1) on the foreground chain below `rootPid`. An agent running a tool
+ * (claude -> bash -> git) is still the agent in front, so the whole chain is searched.
+ */
+export function pickAgent(rootPid: number, entries: ProcessEntry[], agentNames: readonly string[]): string | undefined {
+  if (agentNames.length === 0) return undefined;
+  const byParent = childrenByParent(entries);
+  const wanted = new Set(agentNames.map((n) => n.toLowerCase()));
+  let current = rootPid;
+  const seen = new Set<number>([rootPid]);
+  for (;;) {
+    const kids = (byParent.get(current) ?? []).filter(
+      (c) => !IGNORED_CHILDREN.has(c.name.toLowerCase()) && !seen.has(c.pid),
+    );
+    if (kids.length === 0) return undefined;
+    const next = kids[kids.length - 1];
+    const name = next.name.toLowerCase().replace(/\.exe$/, '');
+    if (wanted.has(name)) return name;
+    seen.add(next.pid);
+    current = next.pid;
+  }
+}
+
 /** Every 4th tick while all shells sit at a prompt; every tick otherwise. */
 const IDLE_POLL_EVERY = 4;
 
@@ -405,6 +428,7 @@ function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { p
 export async function collectWorkspaceMetadata(
   workspaces: Array<{ id: string; cwd: string; surfaces: Array<{ surfaceId: string; pid: number }> }>,
   procEntries: ProcessEntry[],
+  agentNames: readonly string[] = [],
 ): Promise<Record<string, WorkspaceMetadata>> {
   const uniqueCwds = Array.from(new Set(workspaces.map((w) => w.cwd).filter(Boolean)));
   const gitByCwd = new Map<string, GitStatusInfo | undefined>();
@@ -430,15 +454,19 @@ export async function collectWorkspaceMetadata(
       }
     }
     const foreground: Record<string, string> = {};
+    const agents: Record<string, string> = {};
     for (const s of ws.surfaces) {
       const name = pickForeground(s.pid, procEntries);
       if (name) foreground[s.surfaceId] = name;
+      const agent = pickAgent(s.pid, procEntries, agentNames);
+      if (agent) agents[s.surfaceId] = agent;
     }
     result[ws.id] = {
       git: gitByCwd.get(ws.cwd),
       ports: Array.from(portSet).sort((a, b) => a - b),
       activeProcess: leafName,
       ...(Object.keys(foreground).length > 0 ? { foreground } : {}),
+      ...(Object.keys(agents).length > 0 ? { agents } : {}),
     };
   }
 

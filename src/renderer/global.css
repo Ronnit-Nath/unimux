@@ -18,8 +18,22 @@
   --warning: #f5b942;
   --danger: #f76a77;
   --unread-ring: #5ea1ff;
+  --on-state: #0d0f14;
+  --wait-tint: rgba(245,185,66,0.07);
+  --wait-line: rgba(245,185,66,0.35);
   --font-ui: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
+/* B1 typography option: JetBrains Mono for the whole app (the terminal keeps its own size). */
+:root[data-typography="jetbrains-mono"] {
+  --font-ui: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+:root[data-typography="jetbrains-mono"] body {
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 *,
@@ -178,4 +192,135 @@ body,
 .icon-btn.active {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+/* ---- B1 state UI ---- */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.state-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.agent-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.agent-card[data-state="waiting"] {
+  background: var(--wait-tint);
+  border-color: var(--wait-line);
+}
+
+.agent-card[data-focused="true"] {
+  background: var(--bg-active);
+  border-color: var(--accent);
+}
+
+.agent-card[data-state="idle"] {
+  opacity: 0.55;
+}
+
+.agent-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-card[data-focused="true"] .agent-card-title {
+  color: var(--accent);
+}
+
+.agent-card-message {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-card-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.need-you-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: none;
+  background: var(--warning);
+  color: var(--on-state);
+  font-weight: 700;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.status-bar {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-right: 12px;
+}
+
+.status-mode {
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  background: var(--accent);
+  color: var(--on-state);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.state-count {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.state-count:disabled {
+  cursor: default;
 }

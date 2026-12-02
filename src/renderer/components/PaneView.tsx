@@ -14,6 +14,7 @@ import type { PaneNode, Surface } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { BrowserSurfaceView } from './BrowserSurface';
+import { StateGlyph, stateLabel } from './StateGlyph';
 import { TerminalSurfaceView } from './TerminalSurface';
 
 interface Props {
@@ -205,6 +206,8 @@ export const PaneView: React.FC<Props> = ({
                   </span>
                 )}
 
+                {surf.type === 'terminal' && surf.agent && <StateGlyph state={surf.agent.state} />}
+
                 {surf.hasUnread && (
                   <span
                     style={{
@@ -250,6 +253,28 @@ export const PaneView: React.FC<Props> = ({
 
         {/* Pane Split / Browser / Zoom Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          {activeSurface?.type === 'terminal' && activeSurface.agent && (
+            <span
+              data-pane-state={activeSurface.agent.state}
+              title={activeSurface.agent.message ?? stateLabel(activeSurface.agent.state)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+                marginRight: 4,
+                maxWidth: 220,
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <StateGlyph state={activeSurface.agent.state} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {activeSurface.agent.state}
+              </span>
+            </span>
+          )}
           <button
             type="button"
             className="icon-btn"

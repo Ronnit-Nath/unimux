@@ -107,7 +107,7 @@ The **app** credential can run every command. Requests from the app may name a c
 
 For a **pane** credential, the server always sets the caller ids from the token and overwrites any in `args`. Without the user's grant, a pane can only run these commands, and only about itself:
 
-`ping`, `identify` (without the focused-pane information), `notify`, `set-status`, `clear-status`, `set-progress`, `clear-progress`, `log`, `clear-log`, `read-screen`, `send`, `send-key`.
+`ping`, `identify` (without the focused-pane information), `notify`, `status`, `set-status`, `clear-status`, `set-progress`, `clear-progress`, `log`, `clear-log`, `read-screen`, `send`, `send-key`.
 
 If an explicit `--surface`, `--pane` or `--workspace` resolves to any other surface, the server answers `forbidden` (so `send --workspace W` is refused when W's focused pane isn't the caller). All other commands need the grant, including `send` and `send-key` to any other pane, splits, closing, `tree`, the listings, notifications, and every `browser` and `open-url` command.
 
@@ -116,6 +116,8 @@ The user grants control per pane, from the terminal's context menu ("Allow contr
 ## Commands
 
 The command names and `args` match the CLI's (see `unimux --help` and `ControlServer.dispatch`). The target is resolved in this order: `surface`, then `pane`, then `workspace` (that workspace's focused pane), then the caller, then the active workspace's focused pane.
+
+`status` (`args.state`: `waiting` | `running` | `done` | `error`, optional `args.message`) reports the target terminal pane's agent state (B1); `done` shows as idle. A `notify` aimed at a terminal pane (not a bare `--workspace`) also reports that pane as waiting, or as error for `level: "error"`.
 
 ## Compatibility rules
 

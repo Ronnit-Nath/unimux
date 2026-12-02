@@ -22,6 +22,7 @@ import {
 import { autoTerminalTitle, isShellDefaultTitle, shellLabel } from '../../src/shared/terminalTitle';
 import { DEFAULT_SETTINGS, WORKSPACE_COLORS } from '../../src/shared/themes';
 import type {
+  AgentStatus,
   AppSettings,
   BrowserSurface,
   FocusDirection,
@@ -651,6 +652,17 @@ export class MuxStateManager extends EventEmitter {
     const programTitle = raw === undefined || isShellDefaultTitle(raw) ? undefined : raw.trim().slice(0, 500);
     if (programTitle === existing.programTitle) return;
     this.updateSurface(surfaceId, { programTitle });
+  }
+
+  /** B1: a terminal pane's agent state, from PaneStateTracker. Undefined: not an agent. */
+  setSurfaceAgent(surfaceId: string, agent: AgentStatus | undefined): void {
+    const existing = this.surfaces[surfaceId];
+    if (!existing || existing.type !== 'terminal') return;
+    const next: TerminalSurface = { ...existing };
+    if (agent) next.agent = agent;
+    else delete next.agent;
+    this.surfaces[surfaceId] = next;
+    this.emitChanged();
   }
 
   /** Allow (or stop allowing) a terminal pane's token to control other panes. */

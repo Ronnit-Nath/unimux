@@ -67,7 +67,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase B: Agent awareness (the core feature)
 
-- [ ] **B1. Pane states**
+- [x] **B1. Pane states**
   - Four states per pane, each with its theme's state colour (tokens below): waiting (wait ●), running (run spinner), error (err ✕), idle (dim ○).
   - Shown on the pane title, sidebar card and tab, with a "N need you" count in the title bar.
   - Applies to agents as defined above.

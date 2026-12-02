@@ -77,7 +77,15 @@ export interface ControlServerHooks {
    * 'session' allows eval without asking until the app quits.
    */
   onConfirmBrowserEval?: (script: string, surfaceId: string) => Promise<'deny' | 'once' | 'session'>;
+  /**
+   * B1: a terminal pane reported its state (`unimux status`, or `unimux notify` aimed at a pane).
+   * 'done' means idle.
+   */
+  onPaneReport?: (surfaceId: string, state: PaneReportState, message: string | undefined) => void;
 }
+
+export type PaneReportState = 'waiting' | 'running' | 'done' | 'error';
+const PANE_REPORT_STATES: readonly PaneReportState[] = ['waiting', 'running', 'done', 'error'];
 
 export interface ControlServerOptions {
   auth?: ControlAuth;
@@ -100,6 +108,7 @@ const SELF_COMMANDS = new Set([
   'ping',
   'identify',
   'notify',
+  'status',
   'set-status',
   'clear-status',
   'set-progress',
@@ -676,7 +685,22 @@ export class ControlServer {
         if (this.mux.getSettings().desktopNotifications) {
           this.hooks.onNotifyDesktop(title, body || subtitle || '');
         }
+        // From (or aimed at) a terminal pane: that pane wants attention (B1 source 1).
+        if (t.via !== 'workspace' && t.via !== 'active' && this.mux.getSurface(t.surfaceId)?.type === 'terminal') {
+          this.hooks.onPaneReport?.(t.surfaceId, level === 'error' ? 'error' : 'waiting', body || subtitle || title);
+        }
         return item;
+      }
+
+      case 'status': {
+        const state = str('state') as PaneReportState | undefined;
+        if (!state || !PANE_REPORT_STATES.includes(state)) {
+          throw new ControlCommandError('bad_request', 'Usage: unimux status waiting|running|done|error ["message"]');
+        }
+        const sid = resolveTargetSurfaceId();
+        if (this.mux.getSurface(sid)?.type !== 'terminal') throw new Error(`Surface ${sid} is not a terminal`);
+        this.hooks.onPaneReport?.(sid, state, str('message'));
+        return { surfaceId: sid, state };
       }
 
       case 'list-notifications': {

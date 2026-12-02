@@ -142,6 +142,16 @@ export const SettingsModal: React.FC = () => {
                   style={inputStyle}
                 />
               </Field>
+              <Field label="App Font">
+                <select
+                  value={settings.uiFont}
+                  onChange={(e) => update({ uiFont: e.target.value as 'default' | 'jetbrains-mono' })}
+                  style={inputStyle}
+                >
+                  <option value="default">Default</option>
+                  <option value="jetbrains-mono">JetBrains Mono (whole app)</option>
+                </select>
+              </Field>
               <Field label="Default Shell Profile">
                 <select
                   value={settings.defaultShellId}
@@ -256,6 +266,17 @@ export const SettingsModal: React.FC = () => {
             </div>
           </section>
 
+          {/* Agents */}
+          <section>
+            <SectionTitle>Agents</SectionTitle>
+            <Field label="Agent programs (a terminal running one of these shows a pane state)">
+              <AgentNamesInput
+                value={settings.agentProcessNames}
+                onCommit={(names) => update({ agentProcessNames: names })}
+              />
+            </Field>
+          </section>
+
           {/* Keyboard shortcuts */}
           <section>
             <SectionTitle>Keyboard Shortcuts</SectionTitle>
@@ -318,6 +339,28 @@ export const SettingsModal: React.FC = () => {
         </div>
       </div>
     </div>
+  );
+};
+
+/** Comma-separated list, saved on blur or Enter so typing a comma doesn't fight the store. */
+const AgentNamesInput: React.FC<{ value: string[]; onCommit: (names: string[]) => void }> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    onCommit(draft.split(',').map((n) => n.trim()).filter(Boolean));
+    setDraft(null);
+  };
+  return (
+    <input
+      value={draft ?? value.join(', ')}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+      }}
+      placeholder="claude, codex, aider, gemini, opencode"
+      style={inputStyle}
+    />
   );
 };
 

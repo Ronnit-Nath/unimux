@@ -208,6 +208,9 @@ Terminal I/O Commands:
   read-screen [--surface S] [--lines 80]   Read plain-text buffer of a terminal surface
 
 Agent & Sidebar Telemetry:
+  status waiting|running|done|error ["message"]
+                                     Report this pane's agent state (shown on the pane,
+                                     its tab and the sidebar; "done" means idle)
   notify --title <T> [--body <B>] [--level info|success|warn|error]
   list-notifications [--unread]
   clear-notifications [--workspace W]
@@ -240,7 +243,7 @@ Targeting:
 
 Permissions:
   Inside a pane the CLI uses that pane's own token (UNIMUX_TOKEN). By default a pane can
-  only report about, read and type into itself: notify, set-status, set-progress, log,
+  only report about, read and type into itself: status, notify, set-status, set-progress, log,
   read-screen, send, send-key, identify, ping. Anything else (other panes, splits,
   closing, browser) needs "Allow control of other panes" from the pane's menu in Unimux.
   Outside Unimux the CLI reads the app credential from the user-only control.json
@@ -367,6 +370,14 @@ async function main() {
         subtitle: flags.subtitle,
         body: flags.body || positionals.slice(2).join(' ') || '',
         level: flags.level || 'info',
+      };
+      break;
+
+    case 'status':
+      rpcArgs = {
+        ...baseArgs,
+        state: positionals[1] || flags.state,
+        message: positionals.slice(2).join(' ') || flags.message,
       };
       break;
 

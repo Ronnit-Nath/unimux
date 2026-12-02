@@ -11,7 +11,85 @@ export const WORKSPACE_COLORS = [
   '#84cc16', // Lime
 ] as const;
 
-export const THEMES: ThemePalette[] = [
+type StateTokens = 'onState' | 'waitTint' | 'waitLine';
+type BaseTheme = Omit<ThemePalette, 'ui'> & { ui: Omit<ThemePalette['ui'], StateTokens> };
+
+/** "#f5b942" -> "rgba(245,185,66,0.07)". */
+export function hexToRgba(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!m) return hex;
+  return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${alpha})`;
+}
+
+/**
+ * Existing themes keep all their colours; the B1 state tokens are derived from them:
+ * on = bgBase, wait-tint / wait-line = warning at 7% / 35%.
+ */
+function withStateTokens(theme: BaseTheme): ThemePalette {
+  return {
+    ...theme,
+    ui: {
+      ...theme.ui,
+      onState: theme.ui.bgBase,
+      waitTint: hexToRgba(theme.ui.warning, 0.07),
+      waitLine: hexToRgba(theme.ui.warning, 0.35),
+    },
+  };
+}
+
+/** Clay (B1): colour carries state only. Its tokens also set the terminal's background and text. */
+const CLAY: ThemePalette = {
+  id: 'clay',
+  name: 'Clay',
+  isDark: true,
+  ui: {
+    bgBase: '#141413',
+    bgSidebar: '#191917',
+    bgSurface: '#1F1E1C',
+    bgElevated: '#24231F',
+    bgHover: '#262521',
+    bgActive: '#2A2420',
+    border: '#2B2A27',
+    borderStrong: '#393833',
+    textPrimary: '#ECEAE2',
+    textSecondary: '#9C9A92',
+    textMuted: '#5E5D58',
+    accent: '#D97757',
+    accentSoft: 'rgba(217,119,87,0.14)',
+    success: '#8DB89A',
+    warning: '#EBCB8B',
+    danger: '#E86A9A',
+    unreadRing: '#D97757',
+    onState: '#141413',
+    waitTint: 'rgba(235,203,139,0.07)',
+    waitLine: 'rgba(235,203,139,0.35)',
+  },
+  terminal: {
+    background: '#141413',
+    foreground: '#ECEAE2',
+    cursor: '#D97757',
+    cursorAccent: '#141413',
+    selectionBackground: 'rgba(217,119,87,0.28)',
+    black: '#1F1E1C',
+    red: '#E5737A',
+    green: '#8DB89A',
+    yellow: '#EBCB8B',
+    blue: '#8FA8C8',
+    magenta: '#C9A0C9',
+    cyan: '#8CBFB8',
+    white: '#C8C6BE',
+    brightBlack: '#5E5D58',
+    brightRed: '#F0939A',
+    brightGreen: '#A9CDB4',
+    brightYellow: '#F3DCAE',
+    brightBlue: '#AFC2DA',
+    brightMagenta: '#DCBEDC',
+    brightCyan: '#AAD3CD',
+    brightWhite: '#ECEAE2',
+  },
+};
+
+const BASE_THEMES: BaseTheme[] = [
   {
     id: 'ghostty-dark',
     name: 'Ghostty Dark',
@@ -296,6 +374,8 @@ export const THEMES: ThemePalette[] = [
   },
 ];
 
+export const THEMES: ThemePalette[] = [...BASE_THEMES.map(withStateTokens), CLAY];
+
 export const DEFAULT_SETTINGS: AppSettings = {
   themeId: 'ghostty-dark',
   fontFamily: '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace',
@@ -316,6 +396,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   restoreSessionOnLaunch: true,
   shellIntegration: true,
   shortcuts: {},
+  agentProcessNames: ['claude', 'codex', 'aider', 'gemini', 'opencode'],
+  uiFont: 'default',
 };
 
 export function getThemeById(id: string): ThemePalette {

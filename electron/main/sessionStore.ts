@@ -45,6 +45,9 @@ export class SessionStore {
         scrollback: clampNumber(raw.scrollback, 500, 100000, DEFAULT_SETTINGS.scrollback),
         sidebarWidth: clampNumber(raw.sidebarWidth, 180, 520, DEFAULT_SETTINGS.sidebarWidth),
         shortcuts: sanitizeShortcutOverrides(raw.shortcuts),
+        agentProcessNames:
+          sanitizeAgentNames(raw.agentProcessNames) ?? [...DEFAULT_SETTINGS.agentProcessNames],
+        uiFont: raw.uiFont === 'jetbrains-mono' ? 'jetbrains-mono' : 'default',
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -77,6 +80,7 @@ export class SessionStore {
           delete restored.controlGranted;
           delete (restored as { shell?: unknown }).shell;
           delete (restored as { programTitle?: unknown }).programTitle;
+          delete (restored as { agent?: unknown }).agent;
           validSurfaces[id] = restored;
         }
       }
@@ -151,7 +155,20 @@ const NUMBER_LIMITS: Partial<Record<keyof AppSettings, [number, number]>> = {
 };
 const ENUM_SETTINGS: Partial<Record<keyof AppSettings, readonly string[]>> = {
   cursorStyle: ['block', 'underline', 'bar'],
+  uiFont: ['default', 'jetbrains-mono'],
 };
+
+/** Agent program names: lowercase, no ".exe", 1-64 chars, at most 32. Null when not a list. */
+export function sanitizeAgentNames(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== 'string') continue;
+    const name = v.trim().toLowerCase().replace(/\.exe$/, '');
+    if (name && name.length <= 64 && /^[\w.@+-]+$/.test(name) && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 32);
+}
 
 /**
  * Keeps only known settings with the right type (enums checked, numbers clamped) from an
@@ -165,6 +182,11 @@ export function sanitizeSettingsPatch(patch: unknown): Partial<AppSettings> {
     const k = key as keyof AppSettings;
     if (k === 'shortcuts') {
       out.shortcuts = sanitizeShortcutOverrides(value);
+      continue;
+    }
+    if (k === 'agentProcessNames') {
+      const names = sanitizeAgentNames(value);
+      if (names) out.agentProcessNames = names;
       continue;
     }
     const expected = typeof DEFAULT_SETTINGS[k];

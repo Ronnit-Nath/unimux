@@ -3,6 +3,7 @@ import { findPane } from '@shared/splitTree';
 import { CommandPalette } from './components/CommandPalette';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { StatusBar } from './components/StatusBar';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
@@ -35,7 +36,15 @@ export const App: React.FC = () => {
     root.style.setProperty('--warning', theme.ui.warning);
     root.style.setProperty('--danger', theme.ui.danger);
     root.style.setProperty('--unread-ring', theme.ui.unreadRing);
+    root.style.setProperty('--on-state', theme.ui.onState);
+    root.style.setProperty('--wait-tint', theme.ui.waitTint);
+    root.style.setProperty('--wait-line', theme.ui.waitLine);
   }, [theme]);
+
+  const uiFont = snapshot?.settings.uiFont ?? 'default';
+  useEffect(() => {
+    document.documentElement.dataset.typography = uiFont;
+  }, [uiFont]);
 
   // Sync live terminals with settings, theme, and deleted surfaces
   useEffect(() => {
@@ -184,6 +193,7 @@ export const App: React.FC = () => {
           ))}
         </main>
       </div>
+      <StatusBar />
 
       <CommandPalette />
       <NotificationDrawer />
