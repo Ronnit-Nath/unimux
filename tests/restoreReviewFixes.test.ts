@@ -104,3 +104,23 @@ describe('C2: shutdown keeps the resume offer', () => {
     expect(new SessionStore(dir).loadSession()!.surfaces[sid]).toMatchObject({ restoredAgent: { agentName: 'claude' } });
   }, 30000);
 });
+
+describe('C2: scrollback over the size cap', () => {
+  it('keeps the newest output instead of an older save', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { ScrollbackStore, MAX_SCROLLBACK_BYTES } = await import('../electron/main/scrollbackStore');
+    const store = new ScrollbackStore(fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-c2b-')));
+    store.save('surf_a', { text: 'an hour ago', cols: 80 });
+    const line = '\x1b[31m' + 'é'.repeat(100) + '\x1b[0m';
+    const lines = Array.from({ length: Math.ceil(MAX_SCROLLBACK_BYTES / 200) + 100 }, (_, i) => `${i} ${line}`);
+    store.save('surf_a', { text: lines.join('\r\n') + '\r\nLATEST', cols: 80 });
+    const loaded = store.load('surf_a')!;
+    expect(loaded.text).not.toContain('an hour ago');
+    expect(loaded.text.endsWith('\r\nLATEST')).toBe(true);
+    expect(Buffer.byteLength(loaded.text)).toBeLessThanOrEqual(MAX_SCROLLBACK_BYTES);
+    // Cut at a line start, with the colour reset.
+    expect(loaded.text).toMatch(/^\x1b\[0m\d+ \x1b\[31m/);
+  });
+});
