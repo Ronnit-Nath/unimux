@@ -193,7 +193,11 @@ export const NotificationDrawer: React.FC = () => {
                 aria-selected={isSelected}
                 data-notification={n.id}
                 onClick={() => jump(n)}
-                onMouseEnter={() => setSelected(i)}
+                // Only a real move selects: a cursor that rests where the drawer opens (mouseenter
+                // without moving) mustn't steal the keyboard selection.
+                onMouseMove={() => {
+                  if (i !== current) setSelected(i);
+                }}
                 style={{
                   padding: '10px 12px',
                   borderRadius: 8,

@@ -95,6 +95,25 @@ describe('B3: notification drawer', () => {
     expect(api.selectSurface).toHaveBeenCalledWith('s2');
   });
 
+  it('a cursor that happens to rest where the drawer opens does not move the keyboard selection', async () => {
+    const container = await mount();
+    const second = container.querySelector('[data-notification="n2"]')!;
+    // The drawer appears under a resting cursor: the browser sends mouseover, but no move.
+    act(() => {
+      second.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    key(container.querySelector('[role="listbox"]')!, 'Enter');
+    expect(api.selectSurface).toHaveBeenCalledWith('s1');
+  });
+
+  it('moving the mouse over an entry selects it', async () => {
+    const container = await mount();
+    act(() => {
+      container.querySelector('[data-notification="n2"]')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    });
+    expect(container.querySelector('[data-notification="n2"]')!.getAttribute('aria-selected')).toBe('true');
+  });
+
   it('marks one read, marks all read, clears all', async () => {
     const el = await mount();
     act(() => (el.querySelector('[data-notification="n1"] [data-action="mark-read"]') as HTMLElement).click());
