@@ -57,6 +57,7 @@ Three layers, with **all authoritative state in the main process**:
 
 ## Notes
 
+- **Electron 45** (Node 24, so `@types/node` 24). Since Electron 42 the binary isn't downloaded at `npm install`; the first run of `node_modules/.bin/electron` downloads it. A running Unimux started from this folder locks `node_modules/electron`, so close it before reinstalling Electron. The sandboxed preload may only `require('electron')` (no `Buffer`, `setImmediate`, `events`, `timers`, `url`): keep preload imports type-only apart from `electron`. In the main process `clipboard` is async (W3C-style) since 44.
 - `dist/` and `dist-electron/` are build outputs (gitignored); edit sources under `src/` and `electron/`.
 - Renderer tsconfig has `noUnusedLocals`/`noUnusedParameters`; run `npm run typecheck` since `vite build` doesn't typecheck.
 - `resolveProjectRoot()` in `index.ts` assumes the compiled layout `dist-electron/electron/main/index.js` (three levels up) to find `bin/`, `shell-integration/` and `dist/`. Packaging (G) must ship `shell-integration/` unpacked, like `bin/`.

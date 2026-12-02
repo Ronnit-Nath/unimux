@@ -31,11 +31,11 @@
     "zustand": "^5.0.5"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^24.19.4",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
-    "electron": "^35.2.0",
+    "electron": "^45.6.0",
     "happy-dom": "^21.0.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
