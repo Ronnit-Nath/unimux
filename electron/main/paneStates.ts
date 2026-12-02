@@ -75,6 +75,8 @@ interface PaneRecord {
   heuristic?: { message: string; source: 'quiet' | 'prompt' };
   lastOutputAt: number;
   burstBytes: number;
+  /** Output until then is the repaint after a resize, not the agent carrying on. */
+  repaintUntil?: number;
   status?: AgentStatus;
 }
 
@@ -92,6 +94,9 @@ export interface PaneStateTrackerOptions {
 const STALE_AFTER_FINISH: ReadonlySet<PaneState> = new Set(['running', 'waiting']);
 /** A report this close to the command's finish may come from that command (`unimux status ...`). */
 const REPORT_GRACE_MS = 2000;
+
+/** How long after a resize output counts as ConPTY's (or a TUI's) repaint of the screen. */
+const REPAINT_MS = 1000;
 
 /** Output that clears a notification claim: a real burst, a moment after the notification. */
 const NOTIFY_CLEAR_BYTES = 64;
@@ -217,11 +222,20 @@ export class PaneStateTracker extends EventEmitter {
     rec.exit = { state: code !== undefined && code !== 0 ? 'error' : 'idle', code, at: this.now() };
   }
 
+  /** The pane was resized: what it prints next is a repaint (see output()). */
+  resized(surfaceId: string): void {
+    const rec = this.panes.get(surfaceId);
+    if (rec?.isAgent) rec.repaintUntil = this.now() + REPAINT_MS;
+  }
+
   /** Sources 4/5 input: bytes the pane printed. */
   output(surfaceId: string, bytes: number): void {
     const rec = this.panes.get(surfaceId);
     if (!rec || !rec.isAgent) return;
     const now = this.now();
+    // A resize repaints the screen; that's no sign the agent carried on, so a waiting pane
+    // stays waiting (and isn't alerted again when it goes quiet).
+    if (rec.repaintUntil !== undefined && now < rec.repaintUntil) return;
     rec.lastOutputAt = now;
     rec.burstBytes += bytes;
     let changed = false;

@@ -241,6 +241,34 @@ describe('B1: each source on its own', () => {
     expect(JSON.stringify(t2.status())).not.toContain('secret.ts');
   });
 
+  it('a resize repaint does not count as the agent carrying on (waiting stays, no re-alert)', async () => {
+    t.tracker.shell(SID, { phase: 'running', command: 'claude' });
+    t.tracker.output(SID, 4000);
+    t.advance(2500);
+    await t.tracker.tick();
+    expect(t.status()).toMatchObject({ state: 'waiting', source: 'quiet' });
+    const since = t.status()!.since;
+    const changes = t.changes.length;
+    // The pane is resized: ConPTY (and a TUI) repaint the whole screen.
+    t.tracker.resized(SID);
+    t.advance(50);
+    t.tracker.output(SID, 6000);
+    t.advance(2500);
+    await t.tracker.tick();
+    expect(t.status()).toMatchObject({ state: 'waiting', since });
+    expect(t.changes.length).toBe(changes);
+    // A notification survives a repaint too.
+    t.tracker.oscNotify(SID, 'Allow Bash?');
+    t.advance(1500);
+    t.tracker.resized(SID);
+    t.tracker.output(SID, 6000);
+    expect(t.status()).toMatchObject({ state: 'waiting', source: 'notify' });
+    // Real output after the repaint window still means it carried on.
+    t.advance(1500);
+    t.tracker.output(SID, 500);
+    expect(t.state()).toBe('running');
+  });
+
   it('pressing Enter in a waiting pane answers it', () => {
     t.tracker.foreground(SID, 'claude');
     t.tracker.report(SID, 'waiting', 'Allow Bash?');

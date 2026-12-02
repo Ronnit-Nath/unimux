@@ -356,6 +356,7 @@ function registerIpcHandlers(): void {
   );
 
   ipcOn('pty:resize', (surfaceId: string, cols: number, rows: number) => {
+    paneStates.resized(surfaceId);
     ptyManager.resize(surfaceId, cols, rows);
   });
 
