@@ -23,7 +23,7 @@ import type {
   PaneState,
   SplitOrientation,
 } from '../../src/shared/types';
-import { AttentionMonitor, handleTerminalBell, handleTerminalNotify, wireAgentStates, type TerminalAlertDeps } from './attention';
+import { AttentionMonitor, desktopToastOptions, handleTerminalBell, handleTerminalNotify, wireAgentStates, type TerminalAlertDeps } from './attention';
 import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
 import { ControlAuth } from './controlAuth';
 import { removeControlFile, writeControlFile } from './controlFile';
@@ -88,11 +88,11 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
 
 /** A Windows toast. Clicking it focuses `surfaceId` (B3), or the latest unread alert. */
 function showDesktopNotification(title: string, body: string, opts: { surfaceId?: string; silent?: boolean } = {}): void {
-  const settings = muxState?.getSettings();
-  if (settings?.doNotDisturb) return;
+  const options = desktopToastOptions(muxState?.getSettings(), title, body, opts.silent);
+  if (!options) return;
   try {
     if (Notification.isSupported()) {
-      const notif = new Notification({ title, body, silent: opts.silent ?? !settings?.alertSound });
+      const notif = new Notification(options);
       notif.on('click', () => {
         if (mainWindow) {
           if (mainWindow.isMinimized()) mainWindow.restore();

@@ -8,6 +8,7 @@ vi.mock('electron', () => ({ app: { getPath: () => tmpRoot } }));
 
 import {
   AttentionMonitor,
+  desktopToastOptions,
   handleTerminalBell,
   handleTerminalNotify,
   planAlert,
@@ -46,6 +47,15 @@ describe('B3: alert policy', () => {
     expect(planAlert(s({ alertOnWaiting: false }), off)).toEqual({ drawer: false, toast: false, flash: false, sound: false });
     expect(planAlert(s({ alertOnError: false }), { kind: 'error', windowFocused: false }).drawer).toBe(false);
     expect(planAlert(s({ alertEscalation: false }), { kind: 'escalation', windowFocused: false }).drawer).toBe(false);
+  });
+
+  it('toasts play the system sound unless the caller asks for silence; do-not-disturb shows none', () => {
+    // unimux notify, OSC notifications and the test button: as before B3, with sound.
+    expect(desktopToastOptions(s({ alertSound: false }), 'Build', 'done', undefined)).toEqual({ title: 'Build', body: 'done', silent: false });
+    // B3 alerts pass silent = !alertSound.
+    expect(desktopToastOptions(s(), 'x', 'y', true)?.silent).toBe(true);
+    expect(desktopToastOptions(s({ alertSound: true }), 'x', 'y', false)?.silent).toBe(false);
+    expect(desktopToastOptions(s({ doNotDisturb: true }), 'x', 'y', undefined)).toBeNull();
   });
 
   it('do-not-disturb keeps the drawer entry but nothing interrupts', () => {

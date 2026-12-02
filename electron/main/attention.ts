@@ -11,6 +11,20 @@ import type { PaneStateTracker } from './paneStates';
  * alert type can be turned off; do-not-disturb keeps drawer entries but nothing interrupts.
  */
 
+/**
+ * A Windows toast's options, or null under do-not-disturb. Toasts play the system sound unless
+ * the caller asks for silence (B3 alerts pass `!alertSound`; notify/OSC toasts pass nothing).
+ */
+export function desktopToastOptions(
+  settings: Pick<AppSettings, 'doNotDisturb' | 'alertSound'> | undefined,
+  title: string,
+  body: string,
+  silent: boolean | undefined,
+): { title: string; body: string; silent: boolean } | null {
+  if (settings?.doNotDisturb) return null;
+  return { title, body, silent: silent ?? false };
+}
+
 export type AlertKind = 'waiting' | 'error' | 'escalation';
 
 export interface AlertPlan {
