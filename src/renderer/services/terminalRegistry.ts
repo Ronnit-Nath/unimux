@@ -7,6 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/shortcuts';
 import { terminalFontFamily } from '@shared/typography';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
+import type { WindowsPty } from '@shared/windowsPty';
 
 interface TerminalEntry {
   surfaceId: string;
@@ -33,6 +34,8 @@ interface TerminalEntry {
 class TerminalRegistry {
   private entries = new Map<string, TerminalEntry>();
   private currentSettings: AppSettings | null = null;
+  /** ConPTY option from the host's snapshot: new terminals get it (see windowsPtyFor). */
+  private windowsPty: WindowsPty | undefined;
   private onLinkClick: ((url: string, surfaceId: string) => void) | null = null;
   private shortcutMap: ShortcutMap = buildShortcutMap();
   private shortcutOverrides: AppSettings['shortcuts'] | undefined;
@@ -49,6 +52,13 @@ class TerminalRegistry {
         entry.terminal.write(data);
       }
     });
+  }
+
+  /** The host's PTYs are ConPTY: xterm must grow like ConPTY does, or a resize overwrites output. */
+  setWindowsPty(windowsPty: WindowsPty | undefined): void {
+    if (JSON.stringify(windowsPty) === JSON.stringify(this.windowsPty)) return;
+    this.windowsPty = windowsPty;
+    for (const entry of this.entries.values()) entry.terminal.options.windowsPty = windowsPty ?? {};
   }
 
   setLinkHandler(handler: (url: string, surfaceId: string) => void): void {
@@ -73,6 +83,7 @@ class TerminalRegistry {
       cursorStyle: settings.cursorStyle,
       cursorBlink: settings.cursorBlink,
       scrollback: settings.scrollback,
+      ...(this.windowsPty ? { windowsPty: this.windowsPty } : {}),
       theme: theme.terminal,
       macOptionIsMeta: true,
       rightClickSelectsWord: true,

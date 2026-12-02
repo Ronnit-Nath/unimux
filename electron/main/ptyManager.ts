@@ -8,6 +8,7 @@ import { OscStreamParser, type OscEvent } from './oscParser';
 import { ScreenModel } from './screenModel';
 import { ShellTracker, applyShellIntegration, type ShellPhase } from './shellIntegration';
 import { resolveShellProfile } from './shellProfiles';
+import { windowsPtyFor } from '../../src/shared/windowsPty';
 import type { PtySpawnOptions, ShellProfile } from '../../src/shared/types';
 
 interface ManagedPty {
@@ -24,6 +25,8 @@ interface ManagedPty {
   exitCode?: number;
 }
 
+/** ConPTY on Windows: the screen model must follow its resize behaviour (windowsPtyFor). */
+const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
 /** Scrollback kept by main's screen model (the renderer keeps its own, per settings). */
 const SCREEN_SCROLLBACK = 5000;
 const DEFAULT_COLS = 80;
@@ -183,7 +186,7 @@ export class PtyManager extends EventEmitter {
       paneId: opts.paneId,
       process: proc,
       oscParser: new OscStreamParser(),
-      screen: new ScreenModel({ cols, rows, scrollback: SCREEN_SCROLLBACK }),
+      screen: new ScreenModel({ cols, rows, scrollback: SCREEN_SCROLLBACK, windowsPty: WINDOWS_PTY }),
       shell: new ShellTracker(),
       cwd: requestedCwd,
       lastActivityAt: Date.now(),

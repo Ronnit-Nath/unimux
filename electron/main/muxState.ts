@@ -40,6 +40,9 @@ import type {
 } from '../../src/shared/types';
 import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
 import { resolveShellProfile } from './shellProfiles';
+import { windowsPtyFor } from '../../src/shared/windowsPty';
+
+const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
 
 export class MuxStateManager extends EventEmitter {
   private workspaces: Workspace[] = [];
@@ -140,6 +143,7 @@ export class MuxStateManager extends EventEmitter {
       settings: this.settings,
       shellProfiles: this.shellProfiles,
       socketPath: this.socketPath,
+      windowsPty: WINDOWS_PTY,
     };
   }
 

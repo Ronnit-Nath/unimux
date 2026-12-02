@@ -1,5 +1,6 @@
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal } from '@xterm/headless';
+import type { WindowsPty } from '../../src/shared/windowsPty';
 
 /**
  * An accurate model of one terminal's screen and scrollback, kept in main with
@@ -12,12 +13,14 @@ export class ScreenModel {
   /** Number of chunks written so far. */
   seq = 0;
 
-  constructor(opts: { cols: number; rows: number; scrollback: number }) {
+  /** `windowsPty`: set for ConPTY output, or a resize can lose lines (see windowsPtyFor). */
+  constructor(opts: { cols: number; rows: number; scrollback: number; windowsPty?: WindowsPty }) {
     this.term = new Terminal({
       cols: opts.cols,
       rows: opts.rows,
       scrollback: opts.scrollback,
       allowProposedApi: true,
+      ...(opts.windowsPty ? { windowsPty: opts.windowsPty } : {}),
     });
     this.term.loadAddon(this.serializer);
   }

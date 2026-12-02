@@ -223,6 +223,8 @@ export interface MuxStateSnapshot {
   settings: AppSettings;
   shellProfiles: ShellProfile[];
   socketPath: string;
+  /** Set when the host's PTYs are ConPTY: the renderer gives xterm the same option. */
+  windowsPty?: { backend: 'conpty'; buildNumber?: number };
 }
 
 export interface ThemePalette {

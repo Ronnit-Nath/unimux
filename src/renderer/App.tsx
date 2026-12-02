@@ -49,6 +49,7 @@ export const App: React.FC = () => {
   // Sync live terminals with settings, theme, and deleted surfaces
   useEffect(() => {
     if (!snapshot) return;
+    terminalRegistry.setWindowsPty(snapshot.windowsPty);
     terminalRegistry.updateSettingsAndTheme(snapshot.settings, theme);
     terminalRegistry.syncActiveSurfaces(new Set(Object.keys(snapshot.surfaces)));
     terminalRegistry.setLinkHandler((url) => {

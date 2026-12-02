@@ -11,7 +11,9 @@ class FakeTerminal {
   write = vi.fn();
   writeln = vi.fn();
   reset = vi.fn();
-  constructor() {
+  ctorOptions: Record<string, unknown>;
+  constructor(opts: Record<string, unknown> = {}) {
+    this.ctorOptions = opts;
     terminals.push(this);
   }
   keyHandler: ((ev: KeyboardEvent) => boolean) | null = null;
@@ -207,5 +209,14 @@ describe('B4: a restarted pane starts over in the same terminal', () => {
     const onReset = unimux.onPtyReset.mock.calls[0][0] as (sid: string) => void;
     onReset('surf_sized');
     expect(unimux.ptyResize).toHaveBeenCalledWith('surf_sized', 160, 45);
+  });
+});
+
+describe('ConPTY terminals', () => {
+  it('create xterm with the ConPTY option the host reports, so a resize never loses lines', () => {
+    registry.setWindowsPty({ backend: 'conpty', buildNumber: 26200 });
+    const surface: TerminalSurface = { id: 'surf_conpty', type: 'terminal', title: 't', cwd: '', createdAt: 0 };
+    registry.getOrCreate(surface, {} as AppSettings, { terminal: {} } as ThemePalette);
+    expect(terminals.at(-1)!.ctorOptions.windowsPty).toEqual({ backend: 'conpty', buildNumber: 26200 });
   });
 });
