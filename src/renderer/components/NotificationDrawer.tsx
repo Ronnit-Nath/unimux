@@ -61,13 +61,20 @@ export const NotificationDrawer: React.FC = () => {
     setOpen(false);
   };
 
+  /** Keyboard selection: keep the selected entry in view as it moves through a long list. */
+  const select = (index: number) => {
+    setSelected(index);
+    const n = notifications[index];
+    if (n) document.getElementById(`notif-${n.id}`)?.scrollIntoView({ block: 'nearest' });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelected(Math.min(notifications.length - 1, current + 1));
+      select(Math.min(notifications.length - 1, current + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelected(Math.max(0, current - 1));
+      select(Math.max(0, current - 1));
     } else if (e.key === 'Enter' && notifications[current]) {
       e.preventDefault();
       jump(notifications[current]);

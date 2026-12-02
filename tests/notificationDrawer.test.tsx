@@ -114,6 +114,21 @@ describe('B3: notification drawer', () => {
     expect(container.querySelector('[data-notification="n2"]')!.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('keeps the keyboard selection scrolled into view', async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const container = await mount();
+      key(container.querySelector('[role="listbox"]')!, 'ArrowDown');
+      expect(scrolled.at(-1)).toBe(container.querySelector('[data-notification="n2"]'));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('marks one read, marks all read, clears all', async () => {
     const el = await mount();
     act(() => (el.querySelector('[data-notification="n1"] [data-action="mark-read"]') as HTMLElement).click());
