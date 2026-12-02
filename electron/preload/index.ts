@@ -24,8 +24,11 @@ export interface UnimuxApi {
   onPtyExit: (cb: (surfaceId: string, exitCode: number) => void) => () => void;
   /** B4: the surface's PTY was replaced (Restart / Resume); its chunk numbering starts again. */
   onPtyReset: (cb: (surfaceId: string) => void) => () => void;
-  /** B4: Restart (a new shell, or the agent again) or Resume (the agent's resume command). */
-  restartSurface: (surfaceId: string, mode: 'restart' | 'resume') => Promise<void>;
+  /**
+   * B4: Restart (a new shell, or the agent again) or Resume (the agent's resume command).
+   * C2: for an agent that ran here before a restart, also Dismiss (drop the offer).
+   */
+  restartSurface: (surfaceId: string, mode: 'restart' | 'resume' | 'dismiss') => Promise<void>;
 
   // Workspaces & Layout
   createWorkspace: (opts?: { title?: string; cwd?: string; shellProfileId?: string; initialUrl?: string }) => Promise<void>;

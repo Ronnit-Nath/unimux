@@ -199,7 +199,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - `docs/PROTOCOL.md` (from A2) is updated for host-specific messages, so another host could replace this one later.
   - Tests: quit the app mid-output and reattach, and the output is complete. A host crash shows a clear error and offers a restart.
 
-- [ ] **C2. Restore after reboot**
+- [x] **C2. Restore after reboot**
   - On host start with no live sessions, restore layout, folders, titles and scrollback from the session store.
   - Offer to relaunch each agent with its resume command. Never automatic.
 

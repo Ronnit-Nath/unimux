@@ -21,7 +21,7 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
       paneStates.input(surfaceId, data);
     },
     // B4: the exit bar's Restart / Resume.
-    'pty:restart': (_c, surfaceId: string, mode: 'restart' | 'resume') =>
+    'pty:restart': (_c, surfaceId: string, mode: 'restart' | 'resume' | 'dismiss') =>
       restartSurface(
         {
           mux,

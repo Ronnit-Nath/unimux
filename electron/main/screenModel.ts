@@ -83,7 +83,48 @@ export class ScreenModel {
     });
   }
 
+  /**
+   * C2: the screen and up to `lines` of scrollback as terminal output to save, without the
+   * alternate screen, terminal modes or the final cursor move (so it ends at its last cell).
+   */
+  async savedText(lines: number): Promise<string> {
+    await this.flush();
+    const text = this.serializer
+      .serialize({ scrollback: lines, excludeModes: true, excludeAltBuffer: true })
+      .replace(/(?:\x1b\[[0-9;]*[ABCDGHf])+$/, '');
+    return compactBlankLines(text);
+  }
+
   dispose(): void {
     this.term.dispose();
   }
+}
+
+const ESCAPES = /\x1b\[[0-9;?]*[A-Za-z]/g;
+const isBlank = (line: string) => line.replace(ESCAPES, '').trim() === '';
+
+/**
+ * C2: saved scrollback keeps at most one blank line in a row and none at the end. Every restore
+ * starts the new shell on a blank screen, so without this each restart would add a screenful
+ * of empty lines to the saved text. Colour changes on dropped lines are kept.
+ */
+export function compactBlankLines(text: string): string {
+  const out: string[] = [];
+  let carry = '';
+  let blankRun = 0;
+  for (const line of text.split('\r\n')) {
+    if (isBlank(line)) {
+      blankRun++;
+      if (blankRun > 1) {
+        carry += (line.match(/\x1b\[[0-9;]*m/g) ?? []).join('');
+        continue;
+      }
+    } else {
+      blankRun = 0;
+    }
+    out.push(carry + line);
+    carry = '';
+  }
+  while (out.length > 1 && isBlank(out[out.length - 1])) carry = (out.pop()!.match(/\x1b\[[0-9;]*m/g) ?? []).join('') + carry;
+  return out.join('\r\n') + carry;
 }

@@ -61,6 +61,11 @@ export interface TerminalSurface {
   shell?: { phase: 'prompt' | 'running'; lastExitCode?: number; changedAt: number };
   /** B1: set once the pane runs an agent or reports its state. Not saved. */
   agent?: AgentStatus;
+  /**
+   * C2: the agent that was running in this pane when the session was last saved (Unimux quit,
+   * crashed or the PC restarted). The pane offers to resume it; nothing runs by itself.
+   */
+  restoredAgent?: { agentName: string; savedAt: number };
   createdAt: number;
 }
 
@@ -193,6 +198,8 @@ export interface AppSettings {
   sidebarCollapsed: boolean;
   confirmCloseRunningPane: boolean;
   restoreSessionOnLaunch: boolean;
+  /** C2: save each terminal's scrollback and show it again after a restart. */
+  restoreScrollback: boolean;
   /** Inject OSC 133 prompt/command markers into PowerShell, Git Bash and cmd (A4). */
   shellIntegration: boolean;
   /** Per-action key overrides (see src/shared/shortcuts.ts). `[]` unbinds an action. */

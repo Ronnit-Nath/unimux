@@ -185,7 +185,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'pty:write': [id, req(str(4 * 1024 * 1024))],
   'pty:resize': [id, req(int(1, 2000)), req(int(1, 1000))],
   'pty:kill': [id],
-  'pty:restart': [id, req(oneOf('restart', 'resume'))],
+  'pty:restart': [id, req(oneOf('restart', 'resume', 'dismiss'))],
   'mux:create-workspace': [
     opt(
       shape({

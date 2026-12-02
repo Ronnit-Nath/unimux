@@ -27,12 +27,28 @@ export interface RestartDeps {
  *    command once the shell is at its prompt.
  *  - An agent exited in a live shell: type the agent's name (Restart) or its resume command
  *    (Resume) into that shell.
+ *  - C2, an agent was running here before Unimux restarted: Resume / Start type its resume
+ *    command / name into the pane's new shell once it's at its prompt; Dismiss drops the offer.
  */
-export async function restartSurface(deps: RestartDeps, surfaceId: string, mode: 'restart' | 'resume'): Promise<void> {
+export async function restartSurface(
+  deps: RestartDeps,
+  surfaceId: string,
+  mode: 'restart' | 'resume' | 'dismiss',
+): Promise<void> {
   const surface = deps.mux.getSurface(surfaceId);
   if (!surface || surface.type !== 'terminal') throw new Error(`Not a terminal pane: ${surfaceId}`);
   const model = exitBarModel(surface);
   if (!model) return;
+  if (model.kind === 'restored') {
+    const command = mode === 'resume' ? model.resumeCommand : surface.restoredAgent!.agentName;
+    if (mode !== 'dismiss' && !command) throw new Error('No resume command is known for this agent');
+    deps.mux.updateSurface(surfaceId, { restoredAgent: undefined });
+    if (mode === 'dismiss') return;
+    if (surface.shell?.phase !== 'prompt') await deps.pty.waitForPrompt(surfaceId);
+    deps.pty.write(surfaceId, `${command}\r`);
+    return;
+  }
+  if (mode === 'dismiss') return;
   if (mode === 'resume' && !model.resumeCommand) {
     throw new Error('No resume command is known for this agent');
   }

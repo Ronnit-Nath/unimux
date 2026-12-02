@@ -260,6 +260,11 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => update({ restoreSessionOnLaunch: v })}
               />
               <ToggleRow
+                label="Restore Scrollback after Restart"
+                checked={settings.restoreScrollback}
+                onChange={(v) => update({ restoreScrollback: v })}
+              />
+              <ToggleRow
                 label="Shell Integration (new terminals)"
                 checked={settings.shellIntegration}
                 onChange={(v) => update({ shellIntegration: v })}

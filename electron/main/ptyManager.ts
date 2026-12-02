@@ -89,6 +89,17 @@ export interface TerminalSpawnEntry {
   shellProfileId?: string;
 }
 
+/** Scrollback lines saved per terminal for C2 (the screen model keeps more). */
+export const SAVED_SCROLLBACK_LINES = 2000;
+
+/**
+ * C2: what a restored terminal's screen starts with: the saved output, a dim separator, then
+ * enough blank lines to move it all into scrollback, so the new shell starts on a clear screen.
+ */
+export function restoredScreen(saved: string, rows: number): string {
+  return `${saved}\x1b[0m\r\n\x1b[2m--- Restored from the previous session ---\x1b[0m${'\r\n'.repeat(rows)}`;
+}
+
 export interface AttachResult {
   /** Serialized screen + scrollback to write into a fresh xterm. */
   replay: string;
@@ -114,6 +125,8 @@ export class PtyManager extends EventEmitter {
   private defaultShellId = 'auto';
   private auth: PaneTokenIssuer | null = null;
   private shellIntegration = { enabled: false, scriptsDir: '' };
+  /** C2: saved scrollback for surfaces whose first shell hasn't started yet. */
+  private restored = new Map<string, string>();
 
   configure(opts: {
     socketPath: string;
@@ -194,6 +207,11 @@ export class PtyManager extends EventEmitter {
     };
 
     this.ptys.set(opts.surfaceId, managed);
+    const saved = this.restored.get(opts.surfaceId);
+    if (saved !== undefined) {
+      this.restored.delete(opts.surfaceId);
+      managed.screen.write(restoredScreen(saved, rows));
+    }
 
     proc.onData((data: string) => {
       if (this.ptys.get(opts.surfaceId) !== managed) return;
@@ -316,6 +334,17 @@ export class PtyManager extends EventEmitter {
     if (!managed) return { replay: '', seq: 0, exited: true };
     const { replay, seq } = await managed.screen.snapshot();
     return { replay, seq, exited: managed.exited, exitCode: managed.exitCode };
+  }
+
+  /** C2: show this saved scrollback above the surface's next (first) shell. */
+  setRestoredScrollback(surfaceId: string, saved: string): void {
+    this.restored.set(surfaceId, saved);
+  }
+
+  /** C2: the terminal's screen and scrollback to save, or null without a PTY. */
+  async savedText(surfaceId: string): Promise<string | null> {
+    const managed = this.ptys.get(surfaceId);
+    return managed ? managed.screen.savedText(SAVED_SCROLLBACK_LINES) : null;
   }
 
   /** Plain text of the last `lines` lines, as the terminal shows them. */

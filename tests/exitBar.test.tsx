@@ -59,3 +59,23 @@ describe('B4: exit bar in the pane', () => {
     expect(running.querySelector('[data-exit-bar]')).toBeNull();
   });
 });
+
+describe('C2: offer to resume an agent after a restart', () => {
+  it('shows what was running, with Resume, Start and Dismiss (no Close), and runs nothing by itself', async () => {
+    const el = await mount({
+      id: 's4', type: 'terminal', title: 't', cwd: '', createdAt: 0,
+      restoredAgent: { agentName: 'claude', savedAt: 0 },
+    });
+    expect(el.querySelector('[data-exit-bar="restored"]')).not.toBeNull();
+    expect(el.textContent).toContain('claude was running here when Unimux closed');
+    expect(api.restartSurface).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-action="close"]')).toBeNull();
+    await click(el.querySelector('[data-action="resume"]'));
+    expect(api.restartSurface).toHaveBeenLastCalledWith('s4', 'resume');
+    await click(el.querySelector('[data-action="restart"]'));
+    expect(api.restartSurface).toHaveBeenLastCalledWith('s4', 'restart');
+    expect(el.querySelector('[data-action="restart"]')!.textContent).toContain('Start');
+    await click(el.querySelector('[data-action="dismiss"]'));
+    expect(api.restartSurface).toHaveBeenLastCalledWith('s4', 'dismiss');
+  });
+});

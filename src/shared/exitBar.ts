@@ -15,8 +15,11 @@ export function resumeCommandFor(agentName: string | undefined): string | undefi
 }
 
 export interface ExitBarModel {
-  /** 'process': the pane's own process (its shell) exited. 'agent': an agent exited in the shell. */
-  kind: 'process' | 'agent';
+  /**
+   * 'process': the pane's own process (its shell) exited. 'agent': an agent exited in the shell.
+   * 'restored' (C2): an agent was running here when Unimux last closed; offer to resume it.
+   */
+  kind: 'process' | 'agent' | 'restored';
   code?: number;
   label: string;
   /** Restart: a new shell ('process'), or the agent again ('agent', needs its name). */
@@ -38,7 +41,17 @@ export function exitBarModel(surface: TerminalSurface): ExitBarModel | null {
     };
   }
   const exit = surface.agent?.exit;
-  if (!exit) return null;
+  if (!exit) {
+    const restored = surface.restoredAgent;
+    // Gone once the agent runs again.
+    if (!restored || surface.agent) return null;
+    return {
+      kind: 'restored',
+      label: `${restored.agentName} was running here when Unimux closed`,
+      canRestart: true,
+      resumeCommand: resumeCommandFor(restored.agentName),
+    };
+  }
   return {
     kind: 'agent',
     code: exit.code,

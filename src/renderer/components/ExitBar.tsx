@@ -6,13 +6,15 @@ import type { TerminalSurface } from '@shared/types';
 /**
  * B4: shown under a terminal whose process (or agent) has exited. The pane and its output stay;
  * Restart starts it again, Resume runs the agent's resume command, Close closes the tab.
+ * C2: also shown when an agent was running here before Unimux restarted: Resume, Start (the
+ * agent by name) or Dismiss. Nothing runs until the user picks one.
  */
 export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => {
   const [error, setError] = useState<string | null>(null);
   const model = exitBarModel(surface);
   if (!model) return null;
 
-  const run = (mode: 'restart' | 'resume') => {
+  const run = (mode: 'restart' | 'resume' | 'dismiss') => {
     setError(null);
     window.unimux.restartSurface(surface.id, mode).catch((err: unknown) => {
       setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
@@ -44,11 +46,17 @@ export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => 
           type="button"
           data-action="restart"
           className="icon-btn"
-          title={model.kind === 'process' ? 'Start a new shell in this pane' : `Run ${surface.agent?.agentName ?? 'the agent'} again`}
+          title={
+            model.kind === 'process'
+              ? 'Start a new shell in this pane'
+              : model.kind === 'restored'
+                ? `Run ${surface.restoredAgent?.agentName}`
+                : `Run ${surface.agent?.agentName ?? 'the agent'} again`
+          }
           onClick={() => run('restart')}
           style={barButton}
         >
-          <RotateCcw size={12} /> Restart
+          <RotateCcw size={12} /> {model.kind === 'restored' ? 'Start' : 'Restart'}
         </button>
       )}
       {model.resumeCommand && (
@@ -63,16 +71,29 @@ export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => 
           <Play size={12} /> Resume
         </button>
       )}
-      <button
-        type="button"
-        data-action="close"
-        className="icon-btn"
-        title="Close this tab"
-        onClick={() => void window.unimux.closeSurface(surface.id)}
-        style={barButton}
-      >
-        <X size={12} /> Close
-      </button>
+      {model.kind === 'restored' ? (
+        <button
+          type="button"
+          data-action="dismiss"
+          className="icon-btn"
+          title="Don't resume it"
+          onClick={() => run('dismiss')}
+          style={barButton}
+        >
+          <X size={12} /> Dismiss
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-action="close"
+          className="icon-btn"
+          title="Close this tab"
+          onClick={() => void window.unimux.closeSurface(surface.id)}
+          style={barButton}
+        >
+          <X size={12} /> Close
+        </button>
+      )}
     </div>
   );
 };

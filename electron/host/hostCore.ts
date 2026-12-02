@@ -20,6 +20,7 @@ import type { OscEvent } from '../main/oscParser';
 import { PaneStateTracker } from '../main/paneStates';
 import { PtyManager } from '../main/ptyManager';
 import { validateIpcArgs } from '../main/security';
+import { ScrollbackStore } from '../main/scrollbackStore';
 import { SessionStore } from '../main/sessionStore';
 import { detectShellProfiles } from '../main/shellProfiles';
 import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from '../main/shellIntegration';
@@ -41,6 +42,8 @@ export interface HostCoreOptions {
   log?: (message: string) => void;
 }
 
+/** C2: how often terminals with new output have their scrollback saved. */
+const SCROLLBACK_SAVE_MS = 30_000;
 /** Delay between answering host.shutdown and closing the pipe, so the answer gets out. */
 const SHUTDOWN_DELAY_MS = 100;
 
@@ -63,6 +66,9 @@ export class HostCore extends EventEmitter {
   private readonly controlFilePath: string;
   private readonly methods: ReturnType<typeof createAppMethods>;
   private readonly processSnapshotter = new ProcessSnapshotter();
+  private readonly scrollback: ScrollbackStore;
+  /** Terminals with output since their scrollback was last saved. */
+  private dirtyScrollback = new Set<string>();
   private lock: net.Server | null = null;
   private timers: NodeJS.Timeout[] = [];
   private unwire: Array<() => void> = [];
@@ -74,6 +80,7 @@ export class HostCore extends EventEmitter {
     const shellProfiles = detectShellProfiles();
     const socketPath = opts.socketPath ?? createControlSocketPath();
     this.controlFilePath = path.join(opts.userDataDir, 'control.json');
+    this.scrollback = new ScrollbackStore(path.join(opts.userDataDir, 'scrollback'));
     this.mux = new MuxStateManager(store, shellProfiles, socketPath);
     // B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
     this.paneStates = new PaneStateTracker({
@@ -136,6 +143,15 @@ export class HostCore extends EventEmitter {
     writeControlFile(this.controlFilePath, { socketPath: this.socketPath, token: this.appToken, pid: process.pid });
 
     this.wirePtyEvents();
+    // C2: restored terminals show their saved scrollback above their new shell.
+    if (this.mux.getSettings().restoreScrollback) {
+      for (const sid of this.terminalIds()) {
+        const saved = this.scrollback.load(sid);
+        if (saved) this.pty.setRestoredScrollback(sid, saved);
+      }
+    } else {
+      this.scrollback.clear();
+    }
     // Shells start once the pipe is up. Subscribed before the state forwarder, so every
     // terminal surface has its PTY by the time a client hears about it.
     this.unwire.push(wireSurfacesToPtys(this.mux, this.pty));
@@ -162,6 +178,7 @@ export class HostCore extends EventEmitter {
         if (this.paneStates.hasLiveAgents()) void this.paneStates.tick();
       }, 500),
     );
+    this.timers.push(setInterval(() => void this.saveScrollback(false), SCROLLBACK_SAVE_MS));
     if (this.opts.pollMetadata !== false) this.startMetadataPolling();
     this.log(`host started: pid ${process.pid}, ${Object.keys(this.mux.getSnapshot().surfaces).length} surfaces`);
   }
@@ -175,10 +192,13 @@ export class HostCore extends EventEmitter {
     for (const fn of this.unwire.splice(0)) fn();
     this.processSnapshotter.dispose();
     if (wasRunning) {
+      await this.saveScrollback(true);
       this.mux.flushSave();
       this.server.stop();
       removeControlFile(this.controlFilePath, process.pid);
     }
+    // The shells' exits must not change (and re-save) the state that was just saved.
+    this.pty.removeAllListeners();
     this.pty.killAll();
     await new Promise<void>((resolve) => (this.lock ? this.lock.close(() => resolve()) : resolve()));
     this.lock = null;
@@ -196,9 +216,37 @@ export class HostCore extends EventEmitter {
 
   applySettings(patch: Partial<AppSettings>): AppSettings {
     const updated = this.mux.updateSettings(patch);
+    if (!updated.restoreScrollback) this.scrollback.clear();
     this.pty.setDefaultShellId(updated.defaultShellId);
     this.pty.setShellIntegrationEnabled(updated.shellIntegration);
     return updated;
+  }
+
+  private terminalIds(): string[] {
+    return Object.values(this.mux.getSnapshot().surfaces)
+      .filter((s) => s.type === 'terminal')
+      .map((s) => s.id);
+  }
+
+  /** C2: saves the scrollback of terminals with new output (or of all of them), drops closed ones. */
+  async saveScrollback(all: boolean): Promise<void> {
+    if (!this.mux.getSettings().restoreScrollback) {
+      this.scrollback.clear();
+      return;
+    }
+    const ids = this.terminalIds();
+    const dirty = this.dirtyScrollback;
+    this.dirtyScrollback = new Set();
+    for (const sid of ids) {
+      if (!all && !dirty.has(sid)) continue;
+      try {
+        const text = await this.pty.savedText(sid);
+        if (text) this.scrollback.save(sid, text);
+      } catch (err) {
+        this.log(`couldn't save scrollback of ${sid}: ${String(err)}`);
+      }
+    }
+    this.scrollback.retain(new Set(ids));
   }
 
   /** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */
@@ -276,6 +324,7 @@ export class HostCore extends EventEmitter {
     const { pty, mux, paneStates, hub } = this;
     pty.on('data', (surfaceId: string, data: string, seq: number) => {
       hub.broadcast('pty.data', { surfaceId, data, seq });
+      this.dirtyScrollback.add(surfaceId);
       paneStates.output(surfaceId, data.length);
     });
 

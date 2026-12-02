@@ -41,4 +41,5 @@ Based on [Electron's security checklist](https://www.electronjs.org/docs/latest/
 
 - A process running as the same OS user can read `control.json` and get the app credential. Pane tokens limit what well-behaved agents can do and contain mistakes. They don't stop hostile code running as the same user. A pipe ACL restricted to the user's SID is the unscheduled "strict pipe ACL" item.
 - The host's single-instance lock is a pipe with a fixed name per user and data folder (`unimux-<user-hash>-host-<folder-hash>`). It serves nothing (every connection is closed at once), so it leaks no access, but another local user who creates that name first could stop Unimux from starting its host (denial of service only).
+- Terminal scrollback is saved to disk (`scrollback/` in the user data folder, the per-user AppData ACL) so it can be shown again after a restart (C2). It can contain whatever the terminals showed, secrets included. Settings → "Restore Scrollback after Restart" turns this off and deletes the saved files.
 - Browser panes share one persistent partition, so they share cookies and logins with each other, but not with the app.

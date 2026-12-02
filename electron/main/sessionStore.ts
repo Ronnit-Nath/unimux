@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
-import type { AppSettings, LayoutNode, Surface, Workspace } from '../../src/shared/types';
+import type { AppSettings, LayoutNode, Surface, TerminalSurface, Workspace } from '../../src/shared/types';
 
 export interface PersistedSession {
   version: number;
@@ -77,6 +77,12 @@ export class SessionStore {
       for (const [id, surface] of Object.entries(raw.surfaces)) {
         if (surface && typeof surface === 'object' && (surface.type === 'terminal' || surface.type === 'browser')) {
           const restored = { ...surface, hasUnread: false } as Surface & { controlGranted?: boolean };
+          // C2: an agent still running when the session was saved is offered for resuming.
+          if (surface.type === 'terminal') {
+            const offer = restoredAgentOffer(surface as TerminalSurface);
+            if (offer) (restored as TerminalSurface).restoredAgent = offer;
+            else delete (restored as TerminalSurface).restoredAgent;
+          }
           // Control grants and shell state are per run: a restored pane starts a new shell.
           delete restored.controlGranted;
           delete (restored as { shell?: unknown }).shell;
@@ -126,6 +132,19 @@ export class SessionStore {
       // Ignore transient write errors
     }
   }
+}
+
+/**
+ * C2: what a restored pane offers to resume. The agent's name is typed into a shell when the
+ * user picks Start, so only plain program names are kept.
+ */
+function restoredAgentOffer(saved: TerminalSurface): TerminalSurface['restoredAgent'] {
+  const agent = saved.agent;
+  const live = agent?.agentName && !agent.exit && saved.lastExitCode === undefined ? agent.agentName : undefined;
+  const pending = saved.restoredAgent;
+  const name = live ?? pending?.agentName;
+  if (typeof name !== 'string' || !/^[\w.@+-]{1,64}$/.test(name)) return undefined;
+  return live ? { agentName: name, savedAt: Date.now() } : { agentName: name, savedAt: Number(pending?.savedAt) || 0 };
 }
 
 function isValidLayoutNode(node: LayoutNode, surfaces: Record<string, Surface>): boolean {

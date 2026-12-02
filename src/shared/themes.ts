@@ -394,6 +394,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   confirmCloseRunningPane: false,
   restoreSessionOnLaunch: true,
+  restoreScrollback: true,
   shellIntegration: true,
   shortcuts: {},
   agentProcessNames: ['claude', 'codex', 'aider', 'gemini', 'opencode'],
