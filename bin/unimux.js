@@ -5,7 +5,6 @@ const net = require('node:net');
 
 function getDefaultSocketPath() {
   if (process.env.UNIMUX_SOCKET) return process.env.UNIMUX_SOCKET;
-  if (process.env.CMUX_SOCKET_PATH) return process.env.CMUX_SOCKET_PATH;
   return process.platform === 'win32' ? '\\\\.\\pipe\\unimux' : '/tmp/unimux.sock';
 }
 
@@ -99,7 +98,7 @@ function sendControlRequest(socketPath, command, args) {
 }
 
 function printHelp() {
-  console.log(`unimux (cmux-compatible workspace multiplexer CLI)
+  console.log(`unimux (Unimux workspace multiplexer CLI)
 
 Usage:
   unimux <command> [args] [--flags]

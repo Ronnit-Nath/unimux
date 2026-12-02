@@ -360,7 +360,7 @@ export const Sidebar: React.FC = () => {
           />
           <span>CLI Ready</span>
         </span>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>unimux / cmux</span>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>unimux</span>
       </div>
 
       {/* Sidebar Resize Handle */}

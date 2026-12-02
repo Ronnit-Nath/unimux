@@ -1,11 +1,10 @@
 {
   "name": "unimux",
   "version": "1.0.0",
-  "description": "Unimux — A cmux-inspired workspace terminal & browser multiplexer for developers and AI agents",
+  "description": "Unimux — a workspace terminal & browser multiplexer for developers and AI agents",
   "main": "dist-electron/electron/main/index.js",
   "bin": {
-    "unimux": "bin/unimux.js",
-    "cmux": "bin/unimux.js"
+    "unimux": "bin/unimux.js"
   },
   "scripts": {
     "dev": "vite",

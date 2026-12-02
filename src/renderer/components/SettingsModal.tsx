@@ -306,8 +306,7 @@ export const SettingsModal: React.FC = () => {
                 </button>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Both <code style={{ fontFamily: 'var(--font-mono)' }}>unimux</code> and{' '}
-                <code style={{ fontFamily: 'var(--font-mono)' }}>cmux</code> commands are automatically available inside every terminal pane.
+                The <code style={{ fontFamily: 'var(--font-mono)' }}>unimux</code> command is automatically available inside every terminal pane.
               </div>
             </div>
           </section>

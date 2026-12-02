@@ -145,7 +145,7 @@ export class OscStreamParser {
         }
         return null;
       }
-      // iTerm2 / cmux OSC 9;message
+      // iTerm2 OSC 9;message
       const body = rest.trim();
       if (!body) return null;
       return { type: 'notify', title: 'Terminal Notification', body };

@@ -23,6 +23,41 @@ interface ManagedPty {
 }
 
 const MAX_SCREEN_LINES = 2500;
+
+export interface PtyEnvOptions {
+  socketPath: string;
+  binDir: string;
+  workspaceId: string;
+  paneId: string;
+  surfaceId: string;
+}
+
+/** Environment for a pane's shell: the parent env plus `bin/` on PATH and the UNIMUX_* ids. */
+export function buildPtyEnv(
+  parentEnv: Record<string, string | undefined>,
+  opts: PtyEnvOptions,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(parentEnv)) {
+    if (typeof v === 'string') env[k] = v;
+  }
+
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const currentPath = env[pathKey] ?? '';
+  if (opts.binDir && !currentPath.split(path.delimiter).includes(opts.binDir)) {
+    env[pathKey] = currentPath ? `${opts.binDir}${path.delimiter}${currentPath}` : opts.binDir;
+  }
+
+  env.TERM = 'xterm-256color';
+  env.COLORTERM = 'truecolor';
+  env.TERM_PROGRAM = 'unimux';
+  env.TERM_PROGRAM_VERSION = '1.0.0';
+  env.UNIMUX_SOCKET = opts.socketPath;
+  env.UNIMUX_WORKSPACE_ID = opts.workspaceId;
+  env.UNIMUX_PANE_ID = opts.paneId;
+  env.UNIMUX_SURFACE_ID = opts.surfaceId;
+  return env;
+}
 const MAX_RAW_HISTORY = 128 * 1024;
 
 export class PtyManager extends EventEmitter {
@@ -65,7 +100,13 @@ export class PtyManager extends EventEmitter {
     );
 
     const requestedCwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
-    const env = this.buildEnv(opts);
+    const env = buildPtyEnv(process.env, {
+      socketPath: this.socketPath,
+      binDir: this.binDir,
+      workspaceId: opts.workspaceId,
+      paneId: opts.paneId,
+      surfaceId: opts.surfaceId,
+    });
 
     const proc = pty.spawn(profile.executable, profile.args, {
       name: 'xterm-256color',
@@ -113,37 +154,6 @@ export class PtyManager extends EventEmitter {
       cwd: requestedCwd,
       shellName: profile.name,
     };
-  }
-
-  private buildEnv(opts: PtySpawnOptions): Record<string, string> {
-    const baseEnv: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) {
-      if (typeof v === 'string') {
-        baseEnv[k] = v;
-      }
-    }
-
-    const pathKey = Object.keys(baseEnv).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
-    const currentPath = baseEnv[pathKey] ?? '';
-    if (this.binDir && !currentPath.split(path.delimiter).includes(this.binDir)) {
-      baseEnv[pathKey] = `${this.binDir}${path.delimiter}${currentPath}`;
-    }
-
-    baseEnv.TERM = 'xterm-256color';
-    baseEnv.COLORTERM = 'truecolor';
-    baseEnv.TERM_PROGRAM = 'unimux';
-    baseEnv.TERM_PROGRAM_VERSION = '1.0.0';
-    baseEnv.UNIMUX_SOCKET = this.socketPath;
-    baseEnv.UNIMUX_WORKSPACE_ID = opts.workspaceId;
-    baseEnv.UNIMUX_PANE_ID = opts.paneId;
-    baseEnv.UNIMUX_SURFACE_ID = opts.surfaceId;
-    // Compatibility aliases for cmux-aware tools/scripts
-    baseEnv.CMUX_SOCKET_PATH = this.socketPath;
-    baseEnv.CMUX_WORKSPACE_ID = opts.workspaceId;
-    baseEnv.CMUX_PANE_ID = opts.paneId;
-    baseEnv.CMUX_SURFACE_ID = opts.surfaceId;
-
-    return baseEnv;
   }
 
   private appendToBuffers(managed: ManagedPty, data: string): void {

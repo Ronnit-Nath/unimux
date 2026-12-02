@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Unimux is a cmux-inspired Electron app: a terminal + embedded-browser workspace multiplexer with a vertical workspace sidebar, recursive split panes, and a CLI (`unimux` / `cmux` alias) that controls the running app over a named pipe / Unix socket. Primary target is Windows (ConPTY via `@lydell/node-pty`), with macOS/Linux code paths.
+Unimux is a cmux-inspired Electron app: a terminal + embedded-browser workspace multiplexer with a vertical workspace sidebar, recursive split panes, and a CLI (`unimux`) that controls the running app over a named pipe / Unix socket. Primary target is Windows (ConPTY via `@lydell/node-pty`), with macOS/Linux code paths.
 
 ## Commands
 
@@ -31,7 +31,7 @@ Three layers, with **all authoritative state in the main process**:
 - **`electron/main/`** (CommonJS, compiled by `tsconfig.electron.json`)
   - `index.ts` — wires everything: `MuxStateManager`, `PtyManager`, `ControlServer`, IPC handlers (`mux:*`, `pty:*`, `win:*`, `browser:*`), global keyboard shortcuts (intercepted via `before-input-event` on the window *and* every `<webview>`, then sent to the renderer as `mux:shortcut` actions), and a 4.5s metadata poll.
   - `muxState.ts` — `MuxStateManager` (EventEmitter) owns workspaces, surfaces, notifications, settings, metadata. Every mutation calls `emitChanged()`, which debounces a save to disk and emits `'changed'` with a full `MuxStateSnapshot`; `index.ts` forwards that to the renderer as `mux:state`.
-  - `ptyManager.ts` — one PTY per terminal surface, keyed by `surfaceId`. Injects `UNIMUX_SOCKET/WORKSPACE_ID/PANE_ID/SURFACE_ID` (+ `CMUX_*` aliases) and prepends `bin/` to `PATH`. Keeps a plain-text screen buffer (for `read-screen`) and raw history (replayed when a renderer re-spawns an existing surface). Pipes output through `OscStreamParser`.
+  - `ptyManager.ts` — one PTY per terminal surface, keyed by `surfaceId`. Injects `UNIMUX_SOCKET/WORKSPACE_ID/PANE_ID/SURFACE_ID` (built by `buildPtyEnv`) and prepends `bin/` to `PATH`. Keeps a plain-text screen buffer (for `read-screen`) and raw history (replayed when a renderer re-spawns an existing surface). Pipes output through `OscStreamParser`.
   - `oscParser.ts` — streaming OSC parser (0/2 title, 7 and 9;9 cwd, 9;4 progress, 9/99/777 notifications, BEL). Events are translated into state changes in `wirePtyEvents()` in `index.ts`.
   - `controlServer.ts` — newline-delimited JSON RPC (`{id, command, args}` → `{id, ok, data|error}`) over a pid-scoped pipe (`\\.\pipe\unimux-<pid>` / `/tmp/unimux-<pid>.sock`) plus a best-effort well-known alias (`\\.\pipe\unimux` / `/tmp/unimux.sock`). `dispatch()` is the single switch of all CLI commands.
   - `workspaceTracker.ts` — polls git status, listening ports (`netstat` on Windows, `lsof` elsewhere), and child processes per workspace.
@@ -49,7 +49,7 @@ Three layers, with **all authoritative state in the main process**:
 
 ### CLI
 
-`bin/unimux.js` is plain CommonJS Node with no dependencies (not compiled). It maps CLI args to `{command, args}`, always attaching `callerWorkspaceId/PaneId/SurfaceId` from env, and resolves the socket from `--socket`, `UNIMUX_SOCKET`, `CMUX_SOCKET_PATH`, then the well-known alias. New CLI commands need a case both here (arg mapping + help text) and in `ControlServer.dispatch()`.
+`bin/unimux.js` is plain CommonJS Node with no dependencies (not compiled). It maps CLI args to `{command, args}`, always attaching `callerWorkspaceId/PaneId/SurfaceId` from env, and resolves the socket from `--socket`, `UNIMUX_SOCKET`, then the well-known alias. Only unimux names exist: no `cmux` wrapper or `CMUX_*` aliases (A1). New CLI commands need a case both here (arg mapping + help text) and in `ControlServer.dispatch()`.
 
 ## Notes
 

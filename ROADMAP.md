@@ -31,7 +31,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - [x] Rebindable shortcuts in Settings, with clashes shown, so any key (including Ctrl+D/W/K/B/N/T) can be changed or freed for the shell. If this is large, it gets its own commit straight after A0.
   - Tests: caller-pane targeting (from the right pane, the wrong pane, and explicit flags); every key in the map is intercepted by main *and* skipped by xterm, and no other key is; no clashes in the default map; a rebound key moves in both places.
 
-- [ ] **A1. Use only unimux names**
+- [x] **A1. Use only unimux names**
   - Keep only the unimux CLI wrappers (`bin/unimux`, `bin/unimux.cmd`, `bin/unimux.js`) and `UNIMUX_*` environment variables.
   - Delete any other CLI wrapper names and environment variable aliases (`bin/cmux*`, `CMUX_*`, `CMUX_SOCKET_PATH`, the `cmux` bin in package.json, "cmux-compatible" wording).
 
