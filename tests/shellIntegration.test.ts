@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { OscStreamParser, type OscEvent } from '../electron/main/oscParser';
@@ -253,6 +254,18 @@ describe.skipIf(process.platform !== 'win32')('A4: shell integration in real she
       40000,
     );
   }
+
+  it(
+    'PowerShell: a quoted program path with spaces gives the program name',
+    async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux dir with spaces '));
+      fs.writeFileSync(path.join(dir, 'claude.cmd'), '@exit /b 0\r\n');
+      const exe = path.join(dir, 'claude.cmd');
+      const run = await runShell('powershell', [`& "${exe}" --version`, `& '${exe}'`]);
+      expect(run.commands).toEqual(['claude', 'claude']);
+    },
+    40000,
+  );
 
   it(
     'Git Bash reports real exit codes',

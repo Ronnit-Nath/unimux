@@ -61,10 +61,12 @@ try {
           # The program's name only, so agents installed with npm (node.exe) are recognised.
           $name = ''
           try {
-            $words = "$line".Trim() -split '\s+'
-            $first = $words[0]
-            if (($first -eq '&' -or $first -eq '.') -and $words.Count -gt 1) { $first = $words[1] }
-            $first = $first.Trim([char[]]@('"', "'"))
+            $rest = "$line".Trim()
+            # `& prog` / `. prog`: the program comes after the call operator.
+            if ($rest -match '^[&.]\s+(.*)$') { $rest = $Matches[1] }
+            # A quoted path may hold spaces: take it up to its closing quote.
+            if ($rest -match '^"([^"]*)"' -or $rest -match "^'([^']*)'") { $first = $Matches[1] }
+            else { $first = ($rest -split '\s+')[0] }
             $name = ([IO.Path]::GetFileNameWithoutExtension($first)).ToLowerInvariant() -replace '[^a-z0-9._-]', ''
             if ($name.Length -gt 64) { $name = '' }
           } catch { $name = '' }
