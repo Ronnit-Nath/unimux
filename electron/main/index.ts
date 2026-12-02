@@ -23,7 +23,7 @@ import type {
   PaneState,
   SplitOrientation,
 } from '../../src/shared/types';
-import { AttentionMonitor, wireAgentStates } from './attention';
+import { AttentionMonitor, handleTerminalBell, handleTerminalNotify, wireAgentStates, type TerminalAlertDeps } from './attention';
 import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
 import { ControlAuth } from './controlAuth';
 import { removeControlFile, writeControlFile } from './controlFile';
@@ -582,6 +582,16 @@ function waitForPrompt(surfaceId: string, ms: number): Promise<void> {
   });
 }
 
+/** OSC notifications and BEL: drawer entry and toast first, then the pane-state source (B3). */
+function terminalAlertDeps(): TerminalAlertDeps {
+  return {
+    mux: muxState!,
+    tracker: paneStates,
+    windowFocused: () => mainWindow?.isFocused() ?? false,
+    toast: (title, body, surfaceId) => showDesktopNotification(title, body, { surfaceId }),
+  };
+}
+
 function wirePtyEvents(): void {
   ptyManager.on('data', (surfaceId: string, data: string, seq: number) => {
     sendToRenderer('pty:data', surfaceId, data, seq);
@@ -625,30 +635,9 @@ function wirePtyEvents(): void {
         muxState.setProgress(workspaceId, ev.progress);
       }
     } else if (ev.type === 'notify') {
-      paneStates.oscNotify(surfaceId, ev.body || ev.title, ev.level);
-      const item = muxState.addNotification({
-        workspaceId,
-        surfaceId,
-        title: ev.title ?? 'Terminal Alert',
-        body: ev.body ?? '',
-        level: ev.level ?? 'info',
-      });
-      if (muxState.getSettings().desktopNotifications && (!mainWindow?.isFocused() || !item.read)) {
-        showDesktopNotification(item.title, item.body, { surfaceId });
-      }
+      handleTerminalNotify(terminalAlertDeps(), surfaceId, workspaceId, ev);
     } else if (ev.type === 'bell') {
-      paneStates.bell(surfaceId);
-      if (!muxState.getSettings().bellTriggersNotification) return;
-      const activeWs = muxState.getActiveWorkspace();
-      if (activeWs.id !== workspaceId) {
-        muxState.addNotification({
-          workspaceId,
-          surfaceId,
-          title: surface?.title || 'Terminal Bell',
-          body: 'Background terminal emitted a bell alert.',
-          level: 'info',
-        });
-      }
+      handleTerminalBell(terminalAlertDeps(), surfaceId, workspaceId, surface?.title);
     }
   });
 }

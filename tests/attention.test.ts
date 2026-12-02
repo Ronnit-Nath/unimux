@@ -6,7 +6,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unimux-attn-'));
 vi.mock('electron', () => ({ app: { getPath: () => tmpRoot } }));
 
-import { AttentionMonitor, planAlert, type AttentionWindow } from '../electron/main/attention';
+import {
+  AttentionMonitor,
+  handleTerminalBell,
+  handleTerminalNotify,
+  planAlert,
+  wireAgentStates,
+  type AttentionWindow,
+} from '../electron/main/attention';
+import { PaneStateTracker } from '../electron/main/paneStates';
 import { MuxStateManager } from '../electron/main/muxState';
 import { SessionStore } from '../electron/main/sessionStore';
 import { nextSurfaceInState } from '../src/shared/paneStates';
@@ -176,5 +184,43 @@ describe('B3: jump to waiting (and to any state), oldest first', () => {
     expect(map.get('ctrl+shift+j')?.action).toBe('jump-waiting');
     expect(map.get('ctrl+shift+u')?.action).toBe('jump-unread');
     expect(shortcutHint('jump-waiting')).toBe('Ctrl+Shift+J');
+  });
+});
+
+describe('B3: an OSC notification or BEL from an agent pane alerts once', () => {
+  function wired() {
+    const t = setup();
+    const tracker = new PaneStateTracker({ readScreen: async () => '', now: t.now });
+    wireAgentStates(t.mux, tracker, t.monitor);
+    const osc = vi.fn();
+    const deps = {
+      mux: t.mux,
+      tracker,
+      windowFocused: () => false,
+      toast: (title: string, body: string, surfaceId: string) => osc(title, body, surfaceId),
+    };
+    // An agent runs in the pane (found by its command name), with no report of its own.
+    tracker.shell(t.sid, { phase: 'running', command: 'claude' });
+    const ws = t.mux.getSnapshot().workspaces.find((w) => w.id !== t.other.id)!;
+    return { ...t, tracker, deps, osc, wsId: ws.id };
+  }
+
+  it('OSC 9 while unfocused: one drawer entry and one toast, and the pane waits', () => {
+    const t = wired();
+    handleTerminalNotify(t.deps, t.sid, t.wsId, { title: 'Claude', body: 'Claude needs your permission' });
+    const items = t.mux.getSnapshot().notifications.filter((n) => n.surfaceId === t.sid);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ title: 'Claude', body: 'Claude needs your permission' });
+    expect(t.osc.mock.calls.length + t.toast.mock.calls.length).toBe(1);
+    expect((t.mux.getSurface(t.sid) as { agent?: AgentStatus }).agent?.state).toBe('waiting');
+    expect(t.win.flashFrame).toHaveBeenCalledWith(true);
+  });
+
+  it('BEL that adds a bell notification is not alerted a second time', () => {
+    const t = wired();
+    t.mux.updateSettings({ bellTriggersNotification: true });
+    handleTerminalBell(t.deps, t.sid, t.wsId);
+    expect(t.mux.getSnapshot().notifications.filter((n) => n.surfaceId === t.sid)).toHaveLength(1);
+    expect((t.mux.getSurface(t.sid) as { agent?: AgentStatus }).agent?.state).toBe('waiting');
   });
 });

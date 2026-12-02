@@ -54,6 +54,7 @@ export interface AttentionMux {
   getSnapshot(): MuxStateSnapshot;
   getSettings(): AppSettings;
   addNotification(opts: {
+    workspaceId?: string;
     surfaceId?: string;
     title: string;
     body: string;
@@ -160,4 +161,50 @@ export function wireAgentStates(mux: AgentStateMux, tracker: PaneStateTracker, m
     mux.setSurfaceAgent(surfaceId, status);
     monitor.onAgentChange(surfaceId, prev, status);
   });
+}
+
+/** What the OSC notification / BEL routing needs. */
+export interface TerminalAlertDeps {
+  mux: Pick<AttentionMux, 'addNotification' | 'getSettings'> & { getActiveWorkspace(): { id: string } };
+  tracker: Pick<PaneStateTracker, 'oscNotify' | 'bell'>;
+  windowFocused: () => boolean;
+  /** A toast for the notification; clicking it focuses `surfaceId`. */
+  toast: (title: string, body: string, surfaceId: string) => void;
+}
+
+/**
+ * OSC 9/99/777 from a pane: a drawer entry (and toast), then the pane-state source. In that
+ * order, so the AttentionMonitor sees the entry and doesn't add a second one for the same event.
+ */
+export function handleTerminalNotify(
+  deps: TerminalAlertDeps,
+  surfaceId: string,
+  workspaceId: string,
+  ev: { title?: string; body?: string; level?: NotificationItem['level'] },
+): void {
+  const item = deps.mux.addNotification({
+    workspaceId,
+    surfaceId,
+    title: ev.title ?? 'Terminal Alert',
+    body: ev.body ?? '',
+    level: ev.level ?? 'info',
+  });
+  if (deps.mux.getSettings().desktopNotifications && (!deps.windowFocused() || !item.read)) {
+    deps.toast(item.title, item.body, surfaceId);
+  }
+  deps.tracker.oscNotify(surfaceId, ev.body || ev.title, ev.level);
+}
+
+/** BEL from a pane: a bell entry when that's turned on and the pane isn't in view, then the state source. */
+export function handleTerminalBell(deps: TerminalAlertDeps, surfaceId: string, workspaceId: string, title?: string): void {
+  if (deps.mux.getSettings().bellTriggersNotification && deps.mux.getActiveWorkspace().id !== workspaceId) {
+    deps.mux.addNotification({
+      workspaceId,
+      surfaceId,
+      title: title || 'Terminal Bell',
+      body: 'Background terminal emitted a bell alert.',
+      level: 'info',
+    });
+  }
+  deps.tracker.bell(surfaceId);
 }
