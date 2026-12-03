@@ -11,6 +11,8 @@ export interface UiOverlayState {
   newAgentOpen: boolean;
   /** D2: the fleet view (Ctrl+Shift+A). */
   fleetOpen: boolean;
+  /** E5: search all panes (Ctrl+Shift+G). */
+  searchAllOpen: boolean;
   /** D1: the worktree workspace whose close asks keep or remove. */
   closeWorktreeId: string | null;
   /** E14: the workspace whose Close Folder asks first (agents or commands run there). */
@@ -34,6 +36,7 @@ interface MuxStore extends UiOverlayState {
   setShortcutsOpen: (open: boolean) => void;
   setNewAgentOpen: (open: boolean) => void;
   setFleetOpen: (open: boolean) => void;
+  setSearchAllOpen: (open: boolean) => void;
   setCloseWorktreeId: (workspaceId: string | null) => void;
   setCloseFolderId: (workspaceId: string | null) => void;
   setSidebarView: (view: 'workspaces' | 'explorer') => void;
@@ -55,6 +58,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   shortcutsOpen: false,
   newAgentOpen: false,
   fleetOpen: false,
+  searchAllOpen: false,
   closeWorktreeId: null,
   closeFolderId: null,
   sidebarView: 'workspaces',
@@ -130,6 +134,16 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       shortcutsOpen: false,
       newAgentOpen: false,
     }),
+  setSearchAllOpen: (open) =>
+    set({
+      searchAllOpen: open,
+      commandPaletteOpen: false,
+      notificationsOpen: false,
+      settingsOpen: false,
+      shortcutsOpen: false,
+      newAgentOpen: false,
+      fleetOpen: false,
+    }),
   setCloseWorktreeId: (workspaceId) => set({ closeWorktreeId: workspaceId }),
   setCloseFolderId: (workspaceId) => set({ closeFolderId: workspaceId }),
   setSidebarView: (view) => set({ sidebarView: view }),
@@ -145,6 +159,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       shortcutsOpen: false,
       newAgentOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
       closeWorktreeId: null,
       closeFolderId: null,
       reviewWorkspaceId: null,

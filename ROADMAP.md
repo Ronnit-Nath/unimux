@@ -249,7 +249,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Offer once per port to open it in a browser split.
   - Optional: reload the browser pane when the server restarts.
 
-- [ ] **E5. Search everywhere (`Ctrl+Shift+G`)**
+- [x] **E5. Search everywhere (`Ctrl+Shift+G`)**
   - Search every pane's scrollback (A4 screen models) across all workspaces. Results grouped by pane; Enter jumps to the line.
 
 - [x] **E6. Smart links**

@@ -392,6 +392,22 @@ class TerminalRegistry {
       : entry.searchAddon.findPrevious(query, { caseSensitive });
   }
 
+  /**
+   * E5: show a search-everywhere match: from the bottom of the buffer, go back to the match with
+   * the same place counted from the bottom as the host's (`fromEnd`). False when not found.
+   */
+  revealMatch(surfaceId: string, query: string, opts: { caseSensitive?: boolean; regex?: boolean }, fromEnd: number): boolean {
+    const entry = this.entries.get(surfaceId);
+    if (!entry) return false;
+    entry.terminal.clearSelection();
+    entry.terminal.scrollToBottom();
+    const options = { caseSensitive: opts.caseSensitive ?? false, regex: opts.regex ?? false };
+    for (let i = 0; i <= fromEnd; i++) {
+      if (!entry.searchAddon.findPrevious(query, options)) return false;
+    }
+    return true;
+  }
+
   clearSearch(surfaceId: string): void {
     const entry = this.entries.get(surfaceId);
     entry?.searchAddon.clearDecorations();

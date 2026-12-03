@@ -184,6 +184,14 @@ export const CommandPalette: React.FC = () => {
         run: () => setShortcutsOpen(true),
       },
       {
+        id: 'search-all',
+        label: 'Search All Panes…',
+        category: 'Search',
+        shortcut: hint('search-all'),
+        icon: <Search size={14} />,
+        run: () => useMuxStore.getState().setSearchAllOpen(true),
+      },
+      {
         id: 'review-changes',
         label: `Review Changes in "${activeWs?.customTitle ?? activeWs?.title ?? ''}"`,
         category: 'Git',

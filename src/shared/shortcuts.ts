@@ -53,6 +53,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { action: 'jump-waiting', label: 'Jump to Waiting Agent', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+J'] },
   { action: 'fleet-view', label: 'Fleet View (All Agents)', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+A'] },
   { action: 'toggle-explorer', label: 'Toggle File Explorer', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+E'] },
+  { action: 'search-all', label: 'Search All Panes', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+G'] },
   { action: 'open-settings', label: 'Settings', group: 'General', scope: 'app', defaults: ['Ctrl+,'] },
   { action: 'open-shortcuts', label: 'Keyboard Shortcuts', group: 'General', scope: 'app', defaults: ['Ctrl+/'] },
   { action: 'zoom-in', label: 'Font Size Up', group: 'General', scope: 'app', defaults: ['Ctrl+='] },

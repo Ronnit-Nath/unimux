@@ -14,6 +14,7 @@ import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
 import { CloseFolderDialog } from './components/CloseFolderDialog';
 import { ReviewPanel } from './components/ReviewPanel';
 import { QuickReply } from './components/QuickReply';
+import { SearchAllPanel } from './components/SearchAllPanel';
 import { Notice } from './components/Notice';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
@@ -139,6 +140,8 @@ export const App: React.FC = () => {
         void window.unimux.splitPane({ orientation: 'down' });
       } else if (action === 'new-workspace') {
         void window.unimux.createWorkspace();
+      } else if (action === 'search-all') {
+        state.setSearchAllOpen(!state.searchAllOpen);
       } else if (action === 'toggle-explorer') {
         toggleExplorer();
       } else if (action === 'open-folder') {
@@ -241,6 +244,7 @@ export const App: React.FC = () => {
       <CloseFolderDialog />
       <ReviewPanel />
       <QuickReply />
+      <SearchAllPanel />
       <Notice />
     </div>
   );

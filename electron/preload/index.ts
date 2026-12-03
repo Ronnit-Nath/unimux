@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { FileEntry } from '../../src/shared/fileTree';
 import type { FileDiff } from '../../src/shared/diff';
+import type { LineMatch, SearchOptions } from '../../src/shared/searchAll';
 import type {
   AppSettings,
   BrowserBridgeRequest,
@@ -114,6 +115,13 @@ export interface UnimuxApi {
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
   removeRecentFolder: (folder: string) => Promise<void>;
+
+  // E5: search everywhere
+  /** Every terminal pane's matches (newest first), grouped by pane in layout order. */
+  searchAll: (
+    query: string,
+    opts?: SearchOptions,
+  ) => Promise<Array<{ workspaceId: string; paneId: string; surfaceId: string; matches: LineMatch[]; total: number }>>;
 
   // E2: quick reply
   /** A waiting pane's last screen lines and the answers detected in them. */
@@ -266,6 +274,7 @@ const api: UnimuxApi = {
   pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
   openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
   panePrompt: (surfaceId) => ipcRenderer.invoke('pane:prompt', surfaceId),
+  searchAll: (query, opts) => ipcRenderer.invoke('search:all', query, opts),
   onQuickReply: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, surfaceId: string) => cb(surfaceId);
     ipcRenderer.on('mux:quick-reply', handler);

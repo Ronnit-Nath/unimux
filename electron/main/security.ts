@@ -282,6 +282,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'agents:start-here': [req(str(4096)), req(str(64))],
   // E1: git runs in the workspace's own folder.
   'pane:prompt': [id],
+  'search:all': [req(str(1000)), opt(shape({ caseSensitive: opt(bool), regex: opt(bool) }))],
   'review:diff': [id],
   'review:commit': [id, req(str(20000))],
   'review:push': [id],

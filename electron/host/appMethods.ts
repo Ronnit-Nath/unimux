@@ -8,6 +8,8 @@ import { installedAgents } from '../main/agentInstall';
 import { reviewCommit, reviewDiff, reviewDiscard, reviewOpenPr, reviewPush } from '../main/reviewGit';
 import { explorerRoot } from '../../src/shared/fileTree';
 import { detectChoices, promptLines } from '../../src/shared/quickReply';
+import { searchPanes } from '../main/searchPanes';
+import type { SearchOptions } from '../../src/shared/searchAll';
 
 export { HOST_METHOD_NAMES } from './methodNames';
 
@@ -143,6 +145,10 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
       const lines = promptLines(await pty.readScreen(surfaceId, 60));
       return { lines, choices: detectChoices(lines) };
     },
+
+    // E5: search every terminal's scrollback (the host's screen models, 5000 lines each).
+    'search:all': (_c, query: string, opts: SearchOptions | null) =>
+      searchPanes(mux.getSnapshot(), (sid) => pty.readScreen(sid, 100000), query, opts ?? {}),
 
     // E1: review an agent's work (git in the workspace's folder; see reviewGit.ts).
     'review:diff': (_c, workspaceId: string) => {
