@@ -45,5 +45,6 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'worktree:create',
   'worktree:status',
   'worktree:close-workspace',
+  'agents:check-installed',
   'client:focus',
 ];

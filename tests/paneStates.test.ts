@@ -406,10 +406,10 @@ describe('B1: unimux status from a pane', () => {
     expect((restored.getSurface(sid) as { agent?: unknown }).agent).toBeUndefined();
   });
 
-  it('the agent program list is a setting, sanitized', () => {
-    expect(sanitizeSettingsPatch({ agentProcessNames: ['Claude', ' myagent.exe ', 42, ''] })).toEqual({
-      agentProcessNames: ['claude', 'myagent'],
+  it('the agent list is a setting, sanitized (E0 replaced agentProcessNames)', () => {
+    expect(sanitizeSettingsPatch({ agents: [{ id: 'myagent', command: 'myagent', processNames: ['MyAgent.exe', 42, ''] }] })).toEqual({
+      agents: [{ id: 'myagent', name: 'myagent', command: 'myagent', processNames: ['myagent'] }],
     });
-    expect(sanitizeSettingsPatch({ agentProcessNames: 'claude' })).toEqual({});
+    expect(sanitizeSettingsPatch({ agentProcessNames: ['claude'] })).toEqual({});
   });
 });

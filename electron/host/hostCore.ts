@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type net from 'node:net';
 import path from 'node:path';
+import { agentDetectionNames } from '../../src/shared/agents';
 import { collectSurfaceIds } from '../../src/shared/splitTree';
 import type { AppSettings } from '../../src/shared/types';
 import {
@@ -86,7 +87,7 @@ export class HostCore extends EventEmitter {
     // B1: per-pane agent states. Read-only: keeps a state label and a one-line message per pane.
     this.paneStates = new PaneStateTracker({
       readScreen: (sid) => this.pty.readScreen(sid, 40),
-      agentNames: () => this.mux.getSettings().agentProcessNames,
+      agentNames: () => agentDetectionNames(this.mux.getSettings().agents),
     });
     this.server = new ControlServer(
       this.mux,
@@ -420,7 +421,7 @@ export class HostCore extends EventEmitter {
         // Shells idle at their prompt have nothing in front: refresh the process table rarely.
         const phases = workspaces.flatMap((w) => w.surfaces.map((s) => this.pty.getShellPhase(s.surfaceId)));
         if (shouldPollProcessTree(phases, tick++)) processes = await this.processSnapshotter.snapshot();
-        const metadata = await collectWorkspaceMetadata(workspaces, processes, this.mux.getSettings().agentProcessNames);
+        const metadata = await collectWorkspaceMetadata(workspaces, processes, agentDetectionNames(this.mux.getSettings().agents));
         if (this.state !== 'running') return;
         this.mux.setMetadata(metadata);
         for (const ws of workspaces) {

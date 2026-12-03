@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { GitBranchPlus } from 'lucide-react';
 import type { WorktreeAgent } from '@shared/types';
-import { branchNameError, knownRepos, WORKTREE_AGENTS, workspaceRepoRoot, worktreePathFor } from '@shared/worktrees';
+import { SHELL_AGENT_ID } from '@shared/agents';
+import { branchNameError, knownRepos, workspaceRepoRoot, worktreePathFor } from '@shared/worktrees';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { ipcErrorMessage } from '@renderer/services/ipcError';
 import { Modal } from './Modal';
+import { AgentDot, useInstalledAgents } from './AgentListEditor';
 
 /**
  * D1 (Ctrl+Shift+N): pick a repo, a branch and an agent. The host runs `git worktree add`
  * under `<repo>/../<repo>-worktrees/<branch>`, opens a new workspace there and starts the agent.
+ * E0: the agents are Settings -> Agents; one whose command isn't on PATH is shown dimmed with
+ * its install command and can't be picked.
  */
 export const NewAgentDialog: React.FC = () => {
   const open = useMuxStore((s) => s.newAgentOpen);
@@ -26,7 +30,12 @@ const NewAgentForm: React.FC = () => {
     return (active && workspaceRepoRoot(active, snapshot.metadata[active.id])) ?? repos[0] ?? '';
   });
   const [branch, setBranch] = useState('');
-  const [agent, setAgent] = useState<WorktreeAgent>('claude');
+  const agents = snapshot?.settings.agents ?? [];
+  const installed = useInstalledAgents(agents);
+  const [chosen, setAgent] = useState<WorktreeAgent | null>(null);
+  // The first installed agent until the user picks one (the PATH check answers after the first render).
+  const agent: WorktreeAgent =
+    chosen ?? agents.find((a) => installed[a.id] !== false)?.id ?? SHELL_AGENT_ID;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,12 +122,46 @@ const NewAgentForm: React.FC = () => {
         <fieldset style={{ border: 'none', padding: 0, margin: 0 }} className="dialog-field">
           <legend style={{ padding: 0, marginBottom: 6 }}>Agent</legend>
           <span role="radiogroup" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {WORKTREE_AGENTS.map((a) => (
-              <label key={a.id} className="dialog-choice">
-                <input type="radio" name="agent" value={a.id} checked={agent === a.id} onChange={() => setAgent(a.id)} />
-                {a.label}
-              </label>
-            ))}
+            {agents.map((a) => {
+              const missing = installed[a.id] === false;
+              return (
+                <label
+                  key={a.id}
+                  className="dialog-choice"
+                  data-agent-choice={a.id}
+                  data-installed={installed[a.id] === undefined ? 'unknown' : String(!missing)}
+                  title={missing ? `${a.command} isn't on PATH${a.installCommand ? `. Install: ${a.installCommand}` : ''}` : a.command}
+                  style={missing ? { opacity: 0.5, cursor: 'not-allowed', flexWrap: 'wrap' } : undefined}
+                >
+                  <input
+                    type="radio"
+                    name="agent"
+                    value={a.id}
+                    checked={agent === a.id}
+                    disabled={missing}
+                    onChange={() => setAgent(a.id)}
+                  />
+                  <AgentDot color={a.color} />
+                  {a.name}
+                  {missing && (
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)', flexBasis: '100%' }}>
+                      Not installed{a.installCommand ? ': ' : ''}
+                      {a.installCommand && <code style={{ fontFamily: 'var(--font-mono)' }}>{a.installCommand}</code>}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
+            <label className="dialog-choice" data-agent-choice={SHELL_AGENT_ID}>
+              <input
+                type="radio"
+                name="agent"
+                value={SHELL_AGENT_ID}
+                checked={agent === SHELL_AGENT_ID}
+                onChange={() => setAgent(SHELL_AGENT_ID)}
+              />
+              Shell
+            </label>
           </span>
         </fieldset>
 

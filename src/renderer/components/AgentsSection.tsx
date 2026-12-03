@@ -6,6 +6,8 @@ import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { useNow } from '@renderer/hooks/useNow';
 import { StateGlyph, stateLabel } from './StateGlyph';
+import { AgentDot } from './AgentListEditor';
+import { findAgentByName } from '@shared/agents';
 
 /** B1: one card per agent of a workspace, shown under the active workspace in the sidebar. */
 export const AgentsSection: React.FC<{ workspace: Workspace }> = ({ workspace }) => {
@@ -50,7 +52,9 @@ const AgentCard: React.FC<{
   now: number;
 }> = ({ surface, focused, branch, unread, now }) => {
   const agent = surface.agent!;
-  const meta = [agent.agentName ?? 'agent', branch, formatDuration(now - agent.since)].filter(Boolean).join(' · ');
+  // E0: the agent's name and colour from Settings -> Agents.
+  const def = findAgentByName(useMuxStore((s) => s.snapshot?.settings.agents) ?? [], agent.agentName);
+  const meta = [def?.name ?? agent.agentName ?? 'agent', branch, formatDuration(now - agent.since)].filter(Boolean).join(' · ');
   return (
     <div
       className="agent-card"
@@ -65,7 +69,10 @@ const AgentCard: React.FC<{
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-        <span className="agent-card-title">{surface.customTitle ?? surface.title}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <AgentDot color={def?.color} />
+          <span className="agent-card-title">{surface.customTitle ?? surface.title}</span>
+        </span>
         {unread > 0 ? (
           <span
             className="tabular"

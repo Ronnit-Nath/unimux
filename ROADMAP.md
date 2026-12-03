@@ -221,7 +221,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase E: More features
 
-- [ ] **E0. Any agent CLI** (first item in Phase E)
+- [x] **E0. Any agent CLI** (first item in Phase E)
   - Settings → Agents gets an editable agent list. Each entry: name, command (e.g. `gemini`, `codex`, `claude`, `aider`, `opencode`, `cursor-agent`, `qwen`), process names to detect (including the npm case where it runs as node.exe), resume command (optional), and an optional icon/colour.
   - Ship sensible defaults for Claude Code, Codex, Gemini CLI, Aider, OpenCode and GitHub Copilot CLI; "Add custom agent" for anything else.
   - The New agent dialog (Ctrl+Shift+N), the exit bar's Resume, pane state detection and the fleet view all use this list.

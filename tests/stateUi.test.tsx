@@ -119,7 +119,7 @@ describe('B1: sidebar', () => {
     const cards = el.querySelectorAll('[data-agent-card]');
     expect(Array.from(cards).map((c) => c.getAttribute('data-state'))).toEqual(['waiting', 'running', 'error']);
     expect(cards[0].textContent).toContain('waiting message');
-    expect(cards[0].textContent).toContain('claude');
+    expect(cards[0].textContent).toContain('Claude Code');
   });
 
   it('the KEYS section follows rebinding', async () => {

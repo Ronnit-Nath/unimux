@@ -23,6 +23,7 @@ const api = {
   worktreeStatus: vi.fn(async (): Promise<unknown> => ({ exists: true, dirty: 0, unpushed: 0, path: 'D:\\code\\app-worktrees\\feat', branch: 'feat' })),
   closeWorktreeWorkspace: vi.fn(async (): Promise<unknown> => ({ closed: true, removed: true })),
   pickFolder: vi.fn(async (): Promise<string | null> => 'D:\\code\\picked'),
+  checkAgentsInstalled: vi.fn(async (): Promise<Record<string, boolean>> => ({})),
 };
 
 beforeAll(() => {

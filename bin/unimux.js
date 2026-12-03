@@ -224,6 +224,8 @@ Agent & Sidebar Telemetry:
 Agent Hooks (installed from Settings > Agents; do nothing outside Unimux):
   hook claude notification|stop|user-prompt-submit   (event JSON on stdin)
   hook codex '<json>'                                (Codex notify payload)
+  hook gemini before-agent|after-agent|notification  (Gemini CLI hooks, JSON on stdin)
+  hook copilot user-prompt-submitted|agent-stop|notification  (Copilot CLI hooks)
 
 Embedded Browser Commands:
   open-url <url> [--new-split]
@@ -301,6 +303,11 @@ function parseJson(text) {
  *   claude user-prompt-submit   -> running
  *   claude stop                 -> done
  *   codex '<json>'              -> done on "agent-turn-complete" (JSON as the last argument)
+ *   gemini before-agent | after-agent | notification   (E0; JSON on stdin)
+ *                               -> running | done | waiting. Gemini CLI parses a hook's stdout
+ *                                  as JSON, so `{}` is printed for it (main prints it).
+ *   copilot user-prompt-submitted | agent-stop | notification   (E0; JSON on stdin)
+ *                               -> running | done | waiting (done for an idle notification)
  */
 async function runHook(positionals) {
   if (!process.env.UNIMUX_SOCKET || !process.env.UNIMUX_TOKEN) return;
@@ -317,6 +324,18 @@ async function runHook(positionals) {
       state = 'done';
     } else if (event === 'user-prompt-submit') {
       state = 'running';
+    }
+  } else if (agent === 'gemini' || agent === 'copilot') {
+    const event = positionals[2];
+    const data = parseJson(await readStdin(1500));
+    if (event === 'before-agent' || event === 'user-prompt-submitted') {
+      state = 'running';
+    } else if (event === 'after-agent' || event === 'agent-stop') {
+      state = 'done';
+    } else if (event === 'notification') {
+      const type = String(data.notification_type || '').toLowerCase();
+      state = type.includes('idle') ? 'done' : 'waiting';
+      message = state === 'waiting' ? firstLine(data.message) : undefined;
     }
   } else if (agent === 'codex') {
     const data = parseJson(positionals[positionals.length - 1] || '{}');
@@ -349,7 +368,10 @@ async function main() {
     } catch {
       // never fail the agent that ran the hook
     }
-    process.exit(0);
+    // Gemini CLI reads a hook's stdout as JSON: an empty object changes nothing.
+    if (positionals[1] === 'gemini') process.stdout.write('{}\n', () => process.exit(0));
+    else process.exit(0);
+    return;
   }
 
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help' || flags.help || flags.h) {

@@ -27,7 +27,9 @@ describe('settings.json on load', () => {
     expect(s.restoreScrollback).toBe(false);
     expect(s.themeId).toBe('nord');
     expect(s.fontSize).toBe(28);
-    expect(s.agentProcessNames).toEqual(['claude']);
+    // E0: the old agentProcessNames list is migrated into the agent list.
+    expect(s.agents.map((a) => a.id)).toContain('claude');
+    expect('agentProcessNames' in s).toBe(false);
     expect('bogus' in s).toBe(false);
   });
 });

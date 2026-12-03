@@ -7,6 +7,7 @@ import { restartSurface, type RestartDeps } from '../electron/main/restartSurfac
 import { ScrollbackStore } from '../electron/main/scrollbackStore';
 import { SessionStore, type PersistedSession } from '../electron/main/sessionStore';
 import { exitBarModel } from '../src/shared/exitBar';
+import { DEFAULT_SETTINGS } from '../src/shared/themes';
 import type { AgentStatus, TerminalSurface } from '../src/shared/types';
 
 /**
@@ -111,14 +112,14 @@ describe('C2: offer to resume agents', () => {
     expect(back.restoredAgent).toMatchObject({ agentName: 'claude' });
     expect(exitBarModel(back)).toEqual({
       kind: 'restored',
-      label: 'claude was running here when Unimux closed',
+      label: 'Claude Code was running here when Unimux closed',
       canRestart: true,
       resumeCommand: 'claude --continue',
     });
   });
 
   it('an agent without a resume command can still be started again', () => {
-    expect(exitBarModel(loadBack(term({ agent: live('gemini') })))).toMatchObject({ kind: 'restored', canRestart: true, resumeCommand: undefined });
+    expect(exitBarModel(loadBack(term({ agent: live('myagent') })))).toMatchObject({ kind: 'restored', canRestart: true, resumeCommand: undefined });
   });
 
   it('no offer for an agent that had exited, a dead shell, an unnamed agent or a suspicious name', () => {
@@ -143,6 +144,7 @@ describe('C2: offer to resume agents', () => {
     const d: RestartDeps = {
       mux: {
         getSurface: () => state.surface,
+        getSettings: () => DEFAULT_SETTINGS,
         setSurfaceAgent: vi.fn(),
         updateSurface: (_id, patch) => {
           state.surface = { ...state.surface, ...patch };

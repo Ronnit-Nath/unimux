@@ -1,3 +1,4 @@
+import { isAgentId, SHELL_AGENT_ID } from './agents';
 import type { MuxStateSnapshot, Workspace, WorkspaceMetadata, WorktreeAgent } from './types';
 
 /**
@@ -5,19 +6,9 @@ import type { MuxStateSnapshot, Workspace, WorkspaceMetadata, WorktreeAgent } fr
  * (dialog previews, sidebar groups). No Node imports: this file is bundled into the renderer.
  */
 
-export const WORKTREE_AGENTS: ReadonlyArray<{ id: WorktreeAgent; label: string; command?: string }> = [
-  { id: 'claude', label: 'Claude Code', command: 'claude' },
-  { id: 'codex', label: 'Codex', command: 'codex' },
-  { id: 'shell', label: 'Shell' },
-];
-
+/** A worktree workspace's agent: an id from the agent list (E0), or 'shell' for none. */
 export function isWorktreeAgent(value: unknown): value is WorktreeAgent {
-  return WORKTREE_AGENTS.some((a) => a.id === value);
-}
-
-/** What's typed into the new workspace's shell, or undefined for a plain shell. */
-export function agentCommand(agent: WorktreeAgent): string | undefined {
-  return WORKTREE_AGENTS.find((a) => a.id === agent)?.command;
+  return value === SHELL_AGENT_ID || isAgentId(value);
 }
 
 /** Folder names Windows reserves, with or without an extension. */

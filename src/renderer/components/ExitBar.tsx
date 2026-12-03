@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RotateCcw, Play, X } from 'lucide-react';
-import { exitBarModel } from '@shared/exitBar';
+import { exitBarModel, startCommandFor } from '@shared/exitBar';
+import { useMuxStore } from '@renderer/store/useMuxStore';
 import type { TerminalSurface } from '@shared/types';
 import { requestCloseSurface } from '@renderer/services/closeActions';
 
@@ -12,7 +13,8 @@ import { requestCloseSurface } from '@renderer/services/closeActions';
  */
 export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => {
   const [error, setError] = useState<string | null>(null);
-  const model = exitBarModel(surface);
+  const agents = useMuxStore((s) => s.snapshot?.settings.agents);
+  const model = exitBarModel(surface, agents);
   if (!model) return null;
 
   const run = (mode: 'restart' | 'resume' | 'dismiss') => {
@@ -51,8 +53,8 @@ export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => 
             model.kind === 'process'
               ? 'Start a new shell in this pane'
               : model.kind === 'restored'
-                ? `Run ${surface.restoredAgent?.agentName}`
-                : `Run ${surface.agent?.agentName ?? 'the agent'} again`
+                ? `Run ${startCommandFor(surface.restoredAgent?.agentName, agents)}`
+                : `Run ${startCommandFor(surface.agent?.agentName, agents) ?? 'the agent'} again`
           }
           onClick={() => run('restart')}
           style={barButton}

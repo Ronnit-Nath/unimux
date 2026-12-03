@@ -67,7 +67,7 @@ describe('C2: offer to resume an agent after a restart', () => {
       restoredAgent: { agentName: 'claude', savedAt: 0 },
     });
     expect(el.querySelector('[data-exit-bar="restored"]')).not.toBeNull();
-    expect(el.textContent).toContain('claude was running here when Unimux closed');
+    expect(el.textContent).toContain('Claude Code was running here when Unimux closed');
     expect(api.restartSurface).not.toHaveBeenCalled();
     expect(el.querySelector('[data-action="close"]')).toBeNull();
     await click(el.querySelector('[data-action="resume"]'));

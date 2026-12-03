@@ -1,3 +1,7 @@
+import type { AgentDef } from './agents';
+
+export type { AgentDef };
+
 export type SplitDirection = 'horizontal' | 'vertical';
 export type SplitOrientation = 'left' | 'right' | 'up' | 'down';
 export type FocusDirection = 'left' | 'right' | 'up' | 'down';
@@ -145,8 +149,11 @@ export interface WorkspaceMetadata {
   foreground?: Record<string, string>;
 }
 
-/** D1: what a New Agent + Worktree workspace starts in its first terminal. */
-export type WorktreeAgent = 'claude' | 'codex' | 'shell';
+/**
+ * D1: what a New Agent + Worktree workspace starts in its first terminal: an agent id from
+ * `settings.agents` (E0), or 'shell' for none.
+ */
+export type WorktreeAgent = string;
 
 /** D1: the git worktree a workspace was created for (Ctrl+Shift+N). Saved with the session. */
 export interface WorktreeInfo {
@@ -224,8 +231,11 @@ export interface AppSettings {
   shellIntegration: boolean;
   /** Per-action key overrides (see src/shared/shortcuts.ts). `[]` unbinds an action. */
   shortcuts: Record<string, string[]>;
-  /** Program names that make a terminal an agent pane (B1), lowercase without ".exe". */
-  agentProcessNames: string[];
+  /**
+   * E0: the agent CLIs Unimux knows (detection, New Agent, Resume, fleet view). Replaces B1's
+   * `agentProcessNames`; settings saved with that list are migrated on load.
+   */
+  agents: AgentDef[];
   /** App font (B1): 'default' keeps today's fonts; 'jetbrains-mono' uses the bundled font everywhere. */
   uiFont: 'default' | 'jetbrains-mono';
   /** B3 alert types: an agent starts waiting / hits an error / is still waiting after a while. */

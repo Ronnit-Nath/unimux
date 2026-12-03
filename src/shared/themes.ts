@@ -1,3 +1,4 @@
+import { defaultAgents } from './agents';
 import type { AppSettings, ThemePalette } from './types';
 
 export const WORKSPACE_COLORS = [
@@ -397,7 +398,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   restoreScrollback: true,
   shellIntegration: true,
   shortcuts: {},
-  agentProcessNames: ['claude', 'codex', 'aider', 'gemini', 'opencode'],
+  agents: defaultAgents(),
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WebPreferences } from 'electron';
 import { BROWSER_PARTITION, isAllowedBrowserUrl } from '../../src/shared/urlPolicy';
+import { isWorktreeAgent } from '../../src/shared/worktrees';
 
 /**
  * Pure security policy for the Electron main process (A3). index.ts applies these; keeping
@@ -175,6 +176,8 @@ const req = (check: Check): ArgSpec => ({ check });
 const opt = (check: Check): ArgSpec => ({ check, optional: true });
 
 const id = req(str(128));
+/** B2/E0: agents with a Connect button (agentHooks.ts HOOK_AGENTS). */
+const HOOK_AGENT_IDS = ['claude', 'codex', 'gemini', 'copilot'];
 const step = req(oneOf(1, -1));
 const title = req(str(500));
 const surfaceType = opt(oneOf('terminal', 'browser'));
@@ -257,18 +260,20 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
       shape({
         repoPath: req(str(4096)),
         branch: req(str(200)),
-        agent: req(oneOf('claude', 'codex', 'shell')),
+        // E0: an agent id from settings.agents (the host checks it's in the list), or 'shell'.
+        agent: req(isWorktreeAgent),
       }),
     ),
   ],
   'worktree:status': [id],
   'worktree:close-workspace': [id, req(shape({ remove: req(bool), force: req(bool) }))],
+  'agents:check-installed': [],
   // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
   'sys:pick-folder': [opt(str(4096))],
   'shortcuts:set-recording': [req(bool)],
   'agents:hook-status': [],
-  'agents:hook-preview': [req(oneOf('claude', 'codex')), req(oneOf('install', 'uninstall'))],
-  'agents:hook-apply': [req(oneOf('claude', 'codex')), req(oneOf('install', 'uninstall'))],
+  'agents:hook-preview': [req(oneOf(...HOOK_AGENT_IDS)), req(oneOf('install', 'uninstall'))],
+  'agents:hook-apply': [req(oneOf(...HOOK_AGENT_IDS)), req(oneOf('install', 'uninstall'))],
   'browser:bridge-response': [
     req((v) => isRecord(v) && typeof v.requestId === 'string' && typeof v.ok === 'boolean'),
   ],

@@ -262,12 +262,27 @@ describe('B2: the hook command', () => {
     expect((await run(['hook', 'claude', 'user-prompt-submit'], env, '{"prompt":"hi"}')).out).toBe('');
     await run(['hook', 'claude', 'stop'], env, '{}');
     await run(['hook', 'codex', JSON.stringify({ type: 'agent-turn-complete', 'last-assistant-message': 'Done.\nDetails' })], env);
+    // E0: Gemini CLI and Copilot CLI.
+    expect((await run(['hook', 'gemini', 'before-agent'], env, '{"prompt":"x"}')).out).toBe('{}\n');
+    await run(['hook', 'gemini', 'notification'], env, '{"notification_type":"ToolPermission","message":"Allow run_shell_command?"}');
+    await run(['hook', 'gemini', 'after-agent'], env, '{"prompt_response":"ok"}');
+    expect((await run(['hook', 'copilot', 'user-prompt-submitted'], env, '{}')).out).toBe('');
+    await run(['hook', 'copilot', 'notification'], env, '{"notification_type":"permission_prompt","message":"Allow bash?"}');
+    await run(['hook', 'copilot', 'notification'], env, '{"notification_type":"agent_idle","message":"Idle"}');
+    await run(['hook', 'copilot', 'agent-stop'], env, '{}');
 
     expect(reports).toEqual([
       [sid, 'waiting', 'Claude needs your permission to use Bash'],
       [sid, 'running', undefined],
       [sid, 'done', undefined],
       [sid, 'done', 'Done.'],
+      [sid, 'running', undefined],
+      [sid, 'waiting', 'Allow run_shell_command?'],
+      [sid, 'done', undefined],
+      [sid, 'running', undefined],
+      [sid, 'waiting', 'Allow bash?'],
+      [sid, 'done', undefined],
+      [sid, 'done', undefined],
     ]);
   });
 

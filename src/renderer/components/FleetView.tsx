@@ -5,6 +5,8 @@ import { formatDuration } from '@shared/paneStates';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useNow } from '@renderer/hooks/useNow';
 import { Modal } from './Modal';
+import { AgentDot } from './AgentListEditor';
+import { findAgentByName } from '@shared/agents';
 import { StateGlyph, stateLabel } from './StateGlyph';
 
 const FILTER_LABELS: Record<FleetFilter, string> = {
@@ -146,7 +148,9 @@ const FleetCard: React.FC<{
 }> = ({ entry, now, autoFocus, onJump, onFocus }) => {
   const { surface, workspace, state } = entry;
   const badges = gitBadges(entry.git, workspace.worktree?.baseBranch);
-  const meta = [workspace.customTitle ?? workspace.title, entry.agentName ?? 'agent', formatDuration(now - entry.since)].join(' · ');
+  // E0: the agent's name and colour from Settings -> Agents.
+  const def = findAgentByName(useMuxStore((s) => s.snapshot?.settings.agents) ?? [], entry.agentName);
+  const meta = [workspace.customTitle ?? workspace.title, def?.name ?? entry.agentName ?? 'agent', formatDuration(now - entry.since)].join(' · ');
   return (
     <div
       role="button"
@@ -165,7 +169,10 @@ const FleetCard: React.FC<{
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-        <span className="agent-card-title">{surface.customTitle ?? surface.title}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <AgentDot color={def?.color} />
+          <span className="agent-card-title">{surface.customTitle ?? surface.title}</span>
+        </span>
         <StateGlyph state={state} />
       </div>
       <div className="agent-card-message" title={entry.message}>

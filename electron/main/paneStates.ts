@@ -86,7 +86,7 @@ export interface PaneStateTrackerOptions {
   quietMs?: number;
   /** Plain text of a pane's screen (A4 screen model), for prompt patterns. */
   readScreen: (surfaceId: string) => Promise<string>;
-  /** Agent program names (settings.agentProcessNames), for command names from the shell. */
+  /** Agent program names (agentDetectionNames(settings.agents), E0), for command names from the shell. */
   agentNames?: () => readonly string[];
 }
 

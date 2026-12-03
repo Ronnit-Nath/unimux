@@ -105,7 +105,7 @@ describe('D2: fleet view', () => {
     const r = cards().find((c) => c.dataset.fleetCard === 'r')!;
     expect(r.dataset.state).toBe('running');
     const text = r.textContent!;
-    for (const part of ['r-title', 'api', 'r message', 'codex', 'feat', 'dirty', '+2 vs main', '2m']) expect(text).toContain(part);
+    for (const part of ['r-title', 'api', 'r message', 'Codex', 'feat', 'dirty', '+2 vs main', '2m']) expect(text).toContain(part);
     const i = cards().find((c) => c.dataset.fleetCard === 'i')!;
     expect(i.textContent).toContain('web');
     expect(i.textContent).not.toContain('dirty');

@@ -22,7 +22,8 @@ describe('B4: exit bar', () => {
     expect(resumeCommandFor('claude')).toBe('claude --continue');
     expect(resumeCommandFor('codex')).toBe('codex resume --last');
     expect(resumeCommandFor('aider')).toBe('aider --restore-chat-history');
-    expect(resumeCommandFor('gemini')).toBeUndefined();
+    expect(resumeCommandFor('gemini')).toBe('gemini --resume latest');
+    expect(resumeCommandFor('myagent')).toBeUndefined();
     expect(resumeCommandFor(undefined)).toBeUndefined();
   });
 
@@ -46,7 +47,7 @@ describe('B4: exit bar', () => {
     expect(exitBarModel(term({
       agent: { state: 'error', source: 'process', since: 0, agentName: 'codex', exit: { code: 2, at: 0 } },
     }))).toEqual({
-      kind: 'agent', code: 2, label: 'codex exited with code 2', canRestart: true, resumeCommand: 'codex resume --last',
+      kind: 'agent', code: 2, label: 'Codex exited with code 2', canRestart: true, resumeCommand: 'codex resume --last',
     });
     // An agent known only from `unimux status` (no name): nothing to run again.
     expect(exitBarModel(term({ agent: { state: 'idle', source: 'process', since: 0, exit: { at: 0 } } }))).toMatchObject({
@@ -120,7 +121,7 @@ describe('B4: restart and resume', () => {
   });
 
   it('refuses Resume when there is no resume command, and does nothing for live panes with no exited agent', async () => {
-    const t = setup({ exited: true, agentName: 'gemini' });
+    const t = setup({ exited: true, agentName: 'myagent' });
     await expect(restartSurface(t.deps, t.sid, 'resume')).rejects.toThrow(/resume/i);
     expect(t.calls).toEqual([]);
     const live = setup({ exited: false });

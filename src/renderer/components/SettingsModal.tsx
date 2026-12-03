@@ -3,6 +3,7 @@ import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
 import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { AgentIntegrations } from './AgentIntegrations';
+import { AgentListEditor } from './AgentListEditor';
 import { ShortcutEditor } from './ShortcutEditor';
 
 export const SettingsModal: React.FC = () => {
@@ -322,12 +323,7 @@ export const SettingsModal: React.FC = () => {
           {/* Agents */}
           <section>
             <SectionTitle>Agents</SectionTitle>
-            <Field label="Agent programs (a terminal running one of these shows a pane state)">
-              <AgentNamesInput
-                value={settings.agentProcessNames}
-                onCommit={(names) => update({ agentProcessNames: names })}
-              />
-            </Field>
+            <AgentListEditor agents={settings.agents} />
             <div style={{ height: 10 }} />
             <AgentIntegrations />
           </section>
@@ -394,28 +390,6 @@ export const SettingsModal: React.FC = () => {
         </div>
       </div>
     </div>
-  );
-};
-
-/** Comma-separated list, saved on blur or Enter so typing a comma doesn't fight the store. */
-const AgentNamesInput: React.FC<{ value: string[]; onCommit: (names: string[]) => void }> = ({ value, onCommit }) => {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    onCommit(draft.split(',').map((n) => n.trim()).filter(Boolean));
-    setDraft(null);
-  };
-  return (
-    <input
-      value={draft ?? value.join(', ')}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
-      }}
-      placeholder="claude, codex, aider, gemini, opencode"
-      style={inputStyle}
-    />
   );
 };
 

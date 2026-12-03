@@ -1,9 +1,11 @@
-import { exitBarModel } from '../../src/shared/exitBar';
-import type { AgentStatus, Surface, TerminalSurface } from '../../src/shared/types';
+import { exitBarModel, startCommandFor } from '../../src/shared/exitBar';
+import type { AgentStatus, AppSettings, Surface, TerminalSurface } from '../../src/shared/types';
 
 export interface RestartDeps {
   mux: {
     getSurface(surfaceId: string): Surface | undefined;
+    /** E0: the agent list (resume and start commands). */
+    getSettings(): Pick<AppSettings, 'agents'>;
     setSurfaceAgent(surfaceId: string, agent: AgentStatus | undefined): void;
     updateSurface(surfaceId: string, patch: Partial<TerminalSurface>): void;
   };
@@ -37,10 +39,11 @@ export async function restartSurface(
 ): Promise<void> {
   const surface = deps.mux.getSurface(surfaceId);
   if (!surface || surface.type !== 'terminal') throw new Error(`Not a terminal pane: ${surfaceId}`);
-  const model = exitBarModel(surface);
+  const agents = deps.mux.getSettings().agents;
+  const model = exitBarModel(surface, agents);
   if (!model) return;
   if (model.kind === 'restored') {
-    const command = mode === 'resume' ? model.resumeCommand : surface.restoredAgent!.agentName;
+    const command = mode === 'resume' ? model.resumeCommand : startCommandFor(surface.restoredAgent!.agentName, agents);
     if (mode === 'dismiss') {
       deps.mux.updateSurface(surfaceId, { restoredAgent: undefined });
       return;
@@ -80,7 +83,8 @@ export async function restartSurface(
     return;
   }
 
-  const command = mode === 'resume' ? model.resumeCommand : model.canRestart ? surface.agent?.agentName : undefined;
+  const command =
+    mode === 'resume' ? model.resumeCommand : model.canRestart ? startCommandFor(surface.agent?.agentName, agents) : undefined;
   if (!command) throw new Error('Nothing to restart: the agent is unknown');
   deps.pty.write(surfaceId, `${command}\r`);
 }

@@ -24,8 +24,8 @@ import { buildShortcutMap, matchAppShortcut } from '../src/shared/shortcuts';
 import { findPane } from '../src/shared/splitTree';
 import type { Workspace, WorkspaceMetadata } from '../src/shared/types';
 import {
-  agentCommand,
   branchNameError,
+  isWorktreeAgent,
   groupWorkspacesByRepo,
   sameRepo,
   worktreeCloseWarnings,
@@ -78,10 +78,11 @@ describe('D1: branch names and worktree folders', () => {
     expect(worktreePathFor('/home/me/app', 'fix')).toBe('/home/me/app-worktrees/fix');
   });
 
-  it('starts Claude Code or Codex, or nothing for a plain shell', () => {
-    expect(agentCommand('claude')).toBe('claude');
-    expect(agentCommand('codex')).toBe('codex');
-    expect(agentCommand('shell')).toBeUndefined();
+  it('a worktree agent is an agent id from the list (E0) or a plain shell', () => {
+    expect(isWorktreeAgent('claude')).toBe(true);
+    expect(isWorktreeAgent('my-agent')).toBe(true);
+    expect(isWorktreeAgent('shell')).toBe(true);
+    expect(isWorktreeAgent('rm -rf')).toBe(false);
   });
 
   it('compares repo folders ignoring slashes and case', () => {

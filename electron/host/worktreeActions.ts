@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { WorktreeAgent } from '../../src/shared/types';
-import { agentCommand, isWorktreeAgent, type WorktreeStatus } from '../../src/shared/worktrees';
+import { findAgentById, SHELL_AGENT_ID } from '../../src/shared/agents';
+import { isWorktreeAgent, type WorktreeStatus } from '../../src/shared/worktrees';
 import type { MuxStateManager } from '../main/muxState';
 import { createWorktree, removeWorktree, worktreeStatus } from '../main/worktreeManager';
 
@@ -10,7 +11,7 @@ import { createWorktree, removeWorktree, worktreeStatus } from '../main/worktree
  */
 
 export interface WorktreeActionDeps {
-  mux: Pick<MuxStateManager, 'createWorkspace' | 'getWorkspace' | 'closeWorkspace'>;
+  mux: Pick<MuxStateManager, 'createWorkspace' | 'getWorkspace' | 'closeWorkspace' | 'getSettings'>;
   killSurface(surfaceId: string): void;
   /** Types `command` + Enter into the surface's shell once it's at its prompt (never into a running command). */
   typeAtPrompt(surfaceId: string, command: string): Promise<void>;
@@ -40,6 +41,9 @@ export async function createWorktreeAgent(
   opts: { repoPath: string; branch: string; agent: WorktreeAgent },
 ): Promise<{ workspaceId: string; surfaceId: string; path: string }> {
   if (!isWorktreeAgent(opts.agent)) throw new Error(`Unknown agent: ${String(opts.agent)}`);
+  // E0: any agent in the list (Settings -> Agents); checked before git creates anything.
+  const def = opts.agent === SHELL_AGENT_ID ? undefined : findAgentById(deps.mux.getSettings().agents, opts.agent);
+  if (opts.agent !== SHELL_AGENT_ID && !def) throw new Error(`Unknown agent: ${opts.agent} (not in Settings -> Agents)`);
   if (typeof opts.repoPath !== 'string' || !path.isAbsolute(opts.repoPath)) {
     throw new Error('Pick the repo folder (a full path)');
   }
@@ -55,7 +59,7 @@ export async function createWorktreeAgent(
       agent: opts.agent,
     },
   });
-  const command = agentCommand(opts.agent);
+  const command = def?.command;
   if (command && surface.type === 'terminal') {
     deps.typeAtPrompt(surface.id, command).catch((err) => deps.log?.(`couldn't start ${command}: ${String(err)}`));
   }

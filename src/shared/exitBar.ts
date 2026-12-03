@@ -1,17 +1,17 @@
+import { DEFAULT_AGENTS, findAgentByName, type AgentDef } from './agents';
 import type { TerminalSurface } from './types';
 
 /**
- * Resume commands (B4), only for agents whose command is known to continue the last session.
- * Others get Restart only.
+ * Resume commands (B4) come from the agent list (E0, `settings.agents`); agents without one
+ * get Restart only.
  */
-const RESUME_COMMANDS: Record<string, string> = {
-  claude: 'claude --continue',
-  codex: 'codex resume --last',
-  aider: 'aider --restore-chat-history',
-};
+export function resumeCommandFor(agentName: string | undefined, agents: readonly AgentDef[] = DEFAULT_AGENTS): string | undefined {
+  return findAgentByName(agents, agentName)?.resumeCommand;
+}
 
-export function resumeCommandFor(agentName: string | undefined): string | undefined {
-  return agentName ? RESUME_COMMANDS[agentName] : undefined;
+/** What Restart / Start types: the agent's command from the list, else the detected name. */
+export function startCommandFor(agentName: string | undefined, agents: readonly AgentDef[] = DEFAULT_AGENTS): string | undefined {
+  return findAgentByName(agents, agentName)?.command ?? agentName;
 }
 
 export interface ExitBarModel {
@@ -28,9 +28,10 @@ export interface ExitBarModel {
 }
 
 /** What the B4 exit bar shows for a terminal pane, or null when nothing has exited. */
-export function exitBarModel(surface: TerminalSurface): ExitBarModel | null {
+export function exitBarModel(surface: TerminalSurface, agents: readonly AgentDef[] = DEFAULT_AGENTS): ExitBarModel | null {
   const agentName = surface.agent?.agentName;
-  const resumeCommand = resumeCommandFor(agentName);
+  const display = (name: string) => findAgentByName(agents, name)?.name ?? name;
+  const resumeCommand = resumeCommandFor(agentName, agents);
   if (surface.lastExitCode !== undefined) {
     return {
       kind: 'process',
@@ -47,15 +48,15 @@ export function exitBarModel(surface: TerminalSurface): ExitBarModel | null {
     if (!restored || surface.agent) return null;
     return {
       kind: 'restored',
-      label: `${restored.agentName} was running here when Unimux closed`,
+      label: `${display(restored.agentName)} was running here when Unimux closed`,
       canRestart: true,
-      resumeCommand: resumeCommandFor(restored.agentName),
+      resumeCommand: resumeCommandFor(restored.agentName, agents),
     };
   }
   return {
     kind: 'agent',
     code: exit.code,
-    label: `${agentName ?? 'Agent'} exited${exit.code !== undefined ? ` with code ${exit.code}` : ''}`,
+    label: `${agentName ? display(agentName) : 'Agent'} exited${exit.code !== undefined ? ` with code ${exit.code}` : ''}`,
     canRestart: Boolean(agentName),
     resumeCommand,
   };

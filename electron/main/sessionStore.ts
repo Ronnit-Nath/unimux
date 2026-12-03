@@ -4,6 +4,7 @@ import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
 import type { AppSettings, LayoutNode, Surface, TerminalSurface, Workspace, WorktreeInfo } from '../../src/shared/types';
 import { isWorktreeAgent } from '../../src/shared/worktrees';
+import { defaultAgents, migrateAgentProcessNames, sanitizeAgentDefs } from '../../src/shared/agents';
 
 export interface PersistedSession {
   version: number;
@@ -40,11 +41,15 @@ export class SessionStore {
       // The file may be hand-edited or damaged: the same checks as a renderer patch (types,
       // enums, clamped numbers), so e.g. "restoreScrollback": "false" can't count as on.
       const raw: unknown = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8'));
+      const loaded = sanitizeSettingsPatch(raw);
+      // E0: settings saved before the agent list only had B1's agentProcessNames.
+      const legacy = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).agentProcessNames : undefined;
+      if (!loaded.agents && legacy !== undefined) loaded.agents = migrateAgentProcessNames(legacy);
       return {
         ...DEFAULT_SETTINGS,
         shortcuts: {},
-        agentProcessNames: [...DEFAULT_SETTINGS.agentProcessNames],
-        ...sanitizeSettingsPatch(raw),
+        agents: defaultAgents(),
+        ...loaded,
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -192,18 +197,6 @@ const ENUM_SETTINGS: Partial<Record<keyof AppSettings, readonly string[]>> = {
   uiFont: ['default', 'jetbrains-mono'],
 };
 
-/** Agent program names: lowercase, no ".exe", 1-64 chars, at most 32. Null when not a list. */
-export function sanitizeAgentNames(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const out: string[] = [];
-  for (const v of value) {
-    if (typeof v !== 'string') continue;
-    const name = v.trim().toLowerCase().replace(/\.exe$/, '');
-    if (name && name.length <= 64 && /^[\w.@+-]+$/.test(name) && !out.includes(name)) out.push(name);
-  }
-  return out.slice(0, 32);
-}
-
 /**
  * Keeps only known settings with the right type (enums checked, numbers clamped) from an
  * untrusted patch, e.g. one sent by the renderer.
@@ -218,9 +211,9 @@ export function sanitizeSettingsPatch(patch: unknown): Partial<AppSettings> {
       out.shortcuts = sanitizeShortcutOverrides(value);
       continue;
     }
-    if (k === 'agentProcessNames') {
-      const names = sanitizeAgentNames(value);
-      if (names) out.agentProcessNames = names;
+    if (k === 'agents') {
+      const agents = sanitizeAgentDefs(value);
+      if (agents) out.agents = agents;
       continue;
     }
     const expected = typeof DEFAULT_SETTINGS[k];

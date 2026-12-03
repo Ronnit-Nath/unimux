@@ -4,6 +4,7 @@ import { sanitizeRendererSurfacePatch } from '../main/muxState';
 import { restartSurface } from '../main/restartSurface';
 import type { ControlConnection } from '../main/controlServer';
 import { closeWorktreeWorkspace, createWorktreeAgent, worktreeWorkspaceStatus } from './worktreeActions';
+import { installedAgents } from '../main/agentInstall';
 
 export { HOST_METHOD_NAMES } from './methodNames';
 
@@ -112,6 +113,9 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'worktree:status': (_c, workspaceId: string) => worktreeWorkspaceStatus(core.worktreeDeps(), workspaceId),
     'worktree:close-workspace': (_c, workspaceId: string, opts: { remove: boolean; force: boolean }) =>
       closeWorktreeWorkspace(core.worktreeDeps(), workspaceId, opts),
+
+    // E0: which agents' commands are on PATH (the New Agent dialog dims the others).
+    'agents:check-installed': () => installedAgents(mux.getSettings().agents),
 
     'client:focus': (conn, focused: boolean) => {
       hub.setFocused(conn, focused);

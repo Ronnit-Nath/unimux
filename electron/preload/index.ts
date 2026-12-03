@@ -11,6 +11,8 @@ import type {
   WorktreeAgent,
 } from '../../src/shared/types';
 
+export type HookAgentId = 'claude' | 'codex' | 'gemini' | 'copilot';
+
 export interface UnimuxApi {
   getInitialState: () => Promise<MuxStateSnapshot>;
   onStateChange: (cb: (state: MuxStateSnapshot) => void) => () => void;
@@ -106,14 +108,17 @@ export interface UnimuxApi {
   /** Pause app shortcuts while Settings records a new key binding. */
   setShortcutRecording: (recording: boolean) => void;
 
-  // B2: Claude Code / Codex hooks
-  agentHookStatus: () => Promise<Record<'claude' | 'codex', { connected: boolean; path: string; blocked?: string }>>;
+  // E0: the agent list's commands that are on PATH (agent id -> installed).
+  checkAgentsInstalled: () => Promise<Record<string, boolean>>;
+
+  // B2/E0: Claude Code / Codex / Gemini CLI / Copilot CLI hooks
+  agentHookStatus: () => Promise<Record<HookAgentId, { connected: boolean; path: string; blocked?: string }>>;
   agentHookPreview: (
-    agent: 'claude' | 'codex',
+    agent: HookAgentId,
     action: 'install' | 'uninstall',
   ) => Promise<{ path: string; diff: string; error?: string }>;
   agentHookApply: (
-    agent: 'claude' | 'codex',
+    agent: HookAgentId,
     action: 'install' | 'uninstall',
   ) => Promise<{ ok: boolean; path: string; backupPath?: string; error?: string }>;
 
@@ -204,6 +209,7 @@ const api: UnimuxApi = {
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
   setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),
 
+  checkAgentsInstalled: () => ipcRenderer.invoke('agents:check-installed'),
   agentHookStatus: () => ipcRenderer.invoke('agents:hook-status'),
   agentHookPreview: (agent, action) => ipcRenderer.invoke('agents:hook-preview', agent, action),
   agentHookApply: (agent, action) => ipcRenderer.invoke('agents:hook-apply', agent, action),

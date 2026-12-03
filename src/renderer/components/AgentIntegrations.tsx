@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
-type Agent = 'claude' | 'codex';
+type Agent = 'claude' | 'codex' | 'gemini' | 'copilot';
+const AGENTS: Agent[] = ['claude', 'codex', 'gemini', 'copilot'];
 type Action = 'install' | 'uninstall';
 type Status = Record<Agent, { connected: boolean; path: string; blocked?: string }>;
 
-const NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' };
+const NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', copilot: 'Copilot CLI' };
 const WHAT: Record<Agent, string> = {
   claude: 'Adds Notification, Stop and UserPromptSubmit hooks, so a Claude Code pane shows waiting, idle and running.',
   codex: 'Sets Codex\'s notify program, so a Codex pane shows idle when a turn ends.',
+  gemini: 'Adds BeforeAgent, AfterAgent and Notification hooks to ~/.gemini/settings.json (Gemini CLI with hooks enabled).',
+  copilot: 'Adds ~/.copilot/hooks/unimux.json (prompt submitted, agent stop, notification); Disconnect deletes it.',
 };
 
 /**
- * B2: connect Claude Code / Codex. Shows the exact change (a diff) before writing, backs the
+ * B2: connect Claude Code / Codex (E0: also Gemini CLI and Copilot CLI; other agents rely on
+ * OSC/BEL, process and prompt detection). Shows the exact change (a diff) before writing, backs the
  * file up, and Disconnect removes exactly what was added.
  */
 export const AgentIntegrations: React.FC = () => {
@@ -45,7 +49,7 @@ export const AgentIntegrations: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {(['claude', 'codex'] as Agent[]).map((agent) => {
+      {AGENTS.map((agent) => {
         const s = status?.[agent];
         return (
           <div
