@@ -7,6 +7,7 @@ import { closeWorktreeWorkspace, createWorktreeAgent, worktreeWorkspaceStatus } 
 import { installedAgents } from '../main/agentInstall';
 import { reviewCommit, reviewDiff, reviewDiscard, reviewOpenPr, reviewPush } from '../main/reviewGit';
 import { explorerRoot } from '../../src/shared/fileTree';
+import { detectChoices, promptLines } from '../../src/shared/quickReply';
 
 export { HOST_METHOD_NAMES } from './methodNames';
 
@@ -134,6 +135,14 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'fs:rename': (_c, root: string, rel: string, newName: string) => core.fileTree.rename(root, rel, newName),
     'fs:watch': (_c, roots: string[]) => core.watchFolders(roots),
     'agents:start-here': (_c, cwd: string, agentId: string) => core.startAgentHere(cwd, agentId),
+
+    // E2: quick reply. The pane's last lines, read only when the reply box opens (never stored).
+    'pane:prompt': async (_c, surfaceId: string) => {
+      const surface = mux.getSurface(surfaceId);
+      if (surface?.type !== 'terminal') throw new Error('Not a terminal pane');
+      const lines = promptLines(await pty.readScreen(surfaceId, 60));
+      return { lines, choices: detectChoices(lines) };
+    },
 
     // E1: review an agent's work (git in the workspace's folder; see reviewGit.ts).
     'review:diff': (_c, workspaceId: string) => {

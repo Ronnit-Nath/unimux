@@ -13,6 +13,7 @@ import { WorkspaceView } from './components/WorkspaceView';
 import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
 import { CloseFolderDialog } from './components/CloseFolderDialog';
 import { ReviewPanel } from './components/ReviewPanel';
+import { QuickReply } from './components/QuickReply';
 import { Notice } from './components/Notice';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
@@ -80,6 +81,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     void window.unimux.getInitialState().then(setSnapshot);
     const unsubState = window.unimux.onStateChange(setSnapshot);
+    // E2: a waiting agent's toast was clicked.
+    const unsubReply = window.unimux.onQuickReply((surfaceId) => useMuxStore.getState().setQuickReplySurfaceId(surfaceId));
 
     const unsubShortcut = window.unimux.onShortcutAction((action) => {
       const state = useMuxStore.getState();
@@ -178,6 +181,7 @@ export const App: React.FC = () => {
 
     return () => {
       unsubState();
+      unsubReply();
       unsubShortcut();
     };
   }, [setSnapshot]);
@@ -226,6 +230,7 @@ export const App: React.FC = () => {
       <WorktreeCloseDialog />
       <CloseFolderDialog />
       <ReviewPanel />
+      <QuickReply />
       <Notice />
     </div>
   );

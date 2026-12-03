@@ -986,3 +986,20 @@ body,
   line-height: 15px;
   cursor: pointer;
 }
+
+/* ---- E2 quick reply ---- */
+.quick-reply-lines {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

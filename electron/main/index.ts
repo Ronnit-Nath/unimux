@@ -152,7 +152,10 @@ function showDesktopNotification(title: string, body: string, opts: { surfaceId?
       showWindow();
       const client = supervisor.client;
       if (!client) return;
-      if (opts.surfaceId && snapshot?.surfaces[opts.surfaceId]) client.call('mux:select-surface', opts.surfaceId).catch(ignore);
+      const surface = opts.surfaceId ? snapshot?.surfaces[opts.surfaceId] : undefined;
+      // E2: a waiting agent's toast opens its quick reply, without switching panes.
+      if (surface?.type === 'terminal' && surface.agent?.state === 'waiting') sendToRenderer('mux:quick-reply', surface.id);
+      else if (surface) client.call('mux:select-surface', surface.id).catch(ignore);
       else client.call('mux:jump-unread').catch(ignore);
     });
     notif.show();

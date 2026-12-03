@@ -234,7 +234,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Buttons: Commit (with a message box), Push, Open PR (via `gh` if installed), Discard (with confirmation).
   - Badge on the agent's card when its worktree has uncommitted changes.
 
-- [ ] **E2. Quick reply**
+- [x] **E2. Quick reply**
   - From the drawer or a toast, see the last lines of the waiting prompt and answer without switching panes.
   - Buttons for detected choices (Yes/No, numbered options), or a text box. Sends keystrokes to that pane.
   - Never answers automatically.

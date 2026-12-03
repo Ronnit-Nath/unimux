@@ -115,6 +115,12 @@ export interface UnimuxApi {
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
   removeRecentFolder: (folder: string) => Promise<void>;
 
+  // E2: quick reply
+  /** A waiting pane's last screen lines and the answers detected in them. */
+  panePrompt: (surfaceId: string) => Promise<{ lines: string[]; choices: Array<{ label: string; keys: string }> }>;
+  /** A toast for a waiting pane was clicked: open its quick reply. */
+  onQuickReply: (cb: (surfaceId: string) => void) => () => void;
+
   // E1: review an agent's work
   /** The workspace's changes since its branch left the base branch (or against HEAD). */
   reviewDiff: (workspaceId: string) => Promise<{
@@ -257,6 +263,12 @@ const api: UnimuxApi = {
   closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
   pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
   openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
+  panePrompt: (surfaceId) => ipcRenderer.invoke('pane:prompt', surfaceId),
+  onQuickReply: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, surfaceId: string) => cb(surfaceId);
+    ipcRenderer.on('mux:quick-reply', handler);
+    return () => ipcRenderer.removeListener('mux:quick-reply', handler);
+  },
   reviewDiff: (workspaceId) => ipcRenderer.invoke('review:diff', workspaceId),
   reviewCommit: (workspaceId, message) => ipcRenderer.invoke('review:commit', workspaceId, message),
   reviewPush: (workspaceId) => ipcRenderer.invoke('review:push', workspaceId),

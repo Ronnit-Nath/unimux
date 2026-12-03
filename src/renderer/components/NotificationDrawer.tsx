@@ -235,6 +235,21 @@ export const NotificationDrawer: React.FC = () => {
                     <span className="tabular" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                       {formatRelativeTime(n.createdAt)}
                     </span>
+                    {surface?.type === 'terminal' && surface.agent?.state === 'waiting' && (
+                      // E2: answer it from here, without switching panes.
+                      <button
+                        type="button"
+                        className="review-badge"
+                        data-action="reply"
+                        title="Reply without switching panes"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          useMuxStore.getState().setQuickReplySurfaceId(surface.id);
+                        }}
+                      >
+                        Reply
+                      </button>
+                    )}
                     {!n.read && (
                       <button
                         type="button"

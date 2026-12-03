@@ -281,6 +281,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'fs:watch': [req((v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === 'string' && x.length <= 4096))],
   'agents:start-here': [req(str(4096)), req(str(64))],
   // E1: git runs in the workspace's own folder.
+  'pane:prompt': [id],
   'review:diff': [id],
   'review:commit': [id, req(str(20000))],
   'review:push': [id],

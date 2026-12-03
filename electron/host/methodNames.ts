@@ -60,5 +60,6 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'review:push',
   'review:open-pr',
   'review:discard',
+  'pane:prompt',
   'client:focus',
 ];
