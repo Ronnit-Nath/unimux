@@ -25,7 +25,7 @@ import { SessionStore } from '../main/sessionStore';
 import { detectShellProfiles } from '../main/shellProfiles';
 import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from '../main/shellIntegration';
 import { wireSurfacesToPtys } from '../main/surfaceLifecycle';
-import { ProcessSnapshotter, collectWorkspaceMetadata, shouldPollProcessTree, type ProcessEntry } from '../main/workspaceTracker';
+import { ProcessSnapshotter, collectWorkspaceMetadata, gitTarget, shouldPollProcessTree, type ProcessEntry } from '../main/workspaceTracker';
 import { createAppMethods } from './appMethods';
 import { HOST_METHOD_NAMES } from './methodNames';
 import { ClientHub } from './clientHub';
@@ -413,9 +413,8 @@ export class HostCore extends EventEmitter {
       try {
         const workspaces = this.mux.getWorkspaces().map((ws) => ({
           id: ws.id,
-          cwd: ws.cwd,
-          // D2: a worktree workspace also counts the commits its base branch doesn't have.
-          ...(ws.worktree?.baseBranch ? { baseBranch: ws.worktree.baseBranch } : {}),
+          // A worktree workspace reports its worktree and its commits ahead of the base branch.
+          ...gitTarget(ws),
           surfaces: this.pty.getSurfacePids(collectSurfaceIds(ws.root)),
         }));
         // Shells idle at their prompt have nothing in front: refresh the process table rarely.

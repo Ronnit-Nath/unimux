@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import { promisify } from 'node:util';
-import type { GitStatusInfo, WorkspaceMetadata } from '../../src/shared/types';
+import type { GitStatusInfo, Workspace, WorkspaceMetadata } from '../../src/shared/types';
 import { repoRootFromCommonDir } from './worktreeManager';
 
 const execFileAsync = promisify(execFile);
@@ -77,6 +77,16 @@ async function getAheadOfBase(cwd: string, baseBranch: string): Promise<number |
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Where a workspace's git status is read. A worktree workspace (D1) always reports its worktree
+ * (the workspace's folder follows the focused terminal's cd, which may leave the repo) and its
+ * commits ahead of the base branch (D2); any other workspace reports its folder.
+ */
+export function gitTarget(ws: Pick<Workspace, 'cwd' | 'worktree'>): { cwd: string; baseBranch?: string } {
+  if (!ws.worktree) return { cwd: ws.cwd };
+  return { cwd: ws.worktree.path, ...(ws.worktree.baseBranch ? { baseBranch: ws.worktree.baseBranch } : {}) };
 }
 
 /** `baseBranch` (worktree workspaces, D1): also count the commits it doesn't have (D2). */

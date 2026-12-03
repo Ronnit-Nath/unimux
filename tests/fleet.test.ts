@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { getGitStatus } from '../electron/main/workspaceTracker';
+import { getGitStatus, gitTarget } from '../electron/main/workspaceTracker';
 import { fleetCounts, fleetEntries, gitBadges } from '../src/shared/fleet';
 import { buildShortcutMap, matchAppShortcut } from '../src/shared/shortcuts';
 import type { AgentStatus, MuxStateSnapshot, PaneState, TerminalSurface, Workspace, WorkspaceMetadata } from '../src/shared/types';
@@ -119,6 +119,18 @@ describe('D2: ahead of the base branch (temporary repo)', () => {
     expect((await getGitStatus(tmp))?.aheadOfBase).toBeUndefined();
     // A base branch that's gone: left out rather than wrong.
     expect((await getGitStatus(tmp, 'deleted-branch'))?.aheadOfBase).toBeUndefined();
+  });
+
+  it("a worktree workspace's git status comes from its worktree, even after a cd elsewhere", async () => {
+    const other = fs.mkdtempSync(path.join(tmp, 'other-'));
+    execFileSync('git', ['init', '-q', '-b', 'elsewhere'], { cwd: other, windowsHide: true });
+    // The workspace's folder follows the focused terminal's cd.
+    const moved = { ...ws('wt', ['s']), cwd: other, worktree: { repoRoot: tmp, path: tmp, branch: 'feat', baseBranch: 'main', agent: 'claude' as const } };
+    expect(gitTarget(moved)).toEqual({ cwd: tmp, baseBranch: 'main' });
+    const target = gitTarget(moved);
+    expect(await getGitStatus(target.cwd, target.baseBranch)).toMatchObject({ branch: 'feat', aheadOfBase: 1 });
+    // A plain workspace follows its folder, with no base branch.
+    expect(gitTarget({ ...ws('plain', ['s']), cwd: other })).toEqual({ cwd: other });
   });
 });
 
