@@ -221,6 +221,14 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase E: More features
 
+- [ ] **E0. Any agent CLI** (first item in Phase E)
+  - Settings → Agents gets an editable agent list. Each entry: name, command (e.g. `gemini`, `codex`, `claude`, `aider`, `opencode`, `cursor-agent`, `qwen`), process names to detect (including the npm case where it runs as node.exe), resume command (optional), and an optional icon/colour.
+  - Ship sensible defaults for Claude Code, Codex, Gemini CLI, Aider, OpenCode and GitHub Copilot CLI; "Add custom agent" for anything else.
+  - The New agent dialog (Ctrl+Shift+N), the exit bar's Resume, pane state detection and the fleet view all use this list.
+  - "Not installed" check: if the command isn't on PATH, show it dimmed with the install command, instead of failing in the pane.
+  - Hooks: keep Claude Code and Codex hooks; for any agent with its own notification/hook system (check each one's current docs, e.g. Gemini CLI), add a Connect button the same way. Agents without hooks rely on OSC/BEL, process and prompt detection.
+  - Today these are separate: `settings.agentProcessNames` (B1 detection), the resume commands in `src/shared/exitBar.ts` (B4), and D1's fixed Claude Code / Codex / Shell choice (`WORKTREE_AGENTS`). E0 replaces all three with the one list, and keeps existing users' `agentProcessNames` entries.
+
 - [ ] **E1. Review an agent's work**
   - Per-agent diff panel: `git diff` of its worktree against its base branch, with a file list and a side-by-side view.
   - Buttons: Commit (with a message box), Push, Open PR (via `gh` if installed), Discard (with confirmation).
@@ -280,6 +288,24 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Screen reader announcements for state changes ("api-refactor is waiting: apply edit?").
   - Full keyboard access to every panel and dialog.
   - Respect reduced motion.
+
+- [ ] **E13. File explorer (like VS Code)**
+  - A collapsible Explorer panel showing the active workspace's folder as a tree: folders expand/collapse, files and folders with icons by type, gitignored files dimmed, git status colours (modified, added, untracked).
+  - Toggle with a shortcut (`Ctrl+Shift+E`, see the table below) and a title-bar button; it can sit as a tab in the sidebar next to Workspaces, or as its own panel. Resizable.
+  - Header buttons: New file, New folder, Refresh, Collapse all.
+  - Right-click: Open in VS Code (or configured editor), Reveal in Explorer, Copy path, Copy relative path, Rename, Delete (to the Recycle Bin, with confirm), Open terminal here, Start agent here.
+  - Click a file: opens it in the configured editor. Drag a file onto a pane: pastes its quoted path (the same drop handling as E11's "drag a file onto a pane"; build it once).
+  - Live updates when files change (file watcher, debounced), works on large repos (lazy-load folders, skip node_modules contents until expanded).
+  - Follows the workspace: switching workspace switches the tree.
+  - The "configured editor" is the same setting as E6's (Ctrl+click on `file:line`).
+
+- [ ] **E14. Open and close folders (like VS Code)**
+  - File menu / palette: Open Folder… (`Ctrl+O`), Open Recent (list of recent folders, pin and remove), Close Folder (closes that workspace, asks if agents are running), Add Folder to Workspace.
+    - There is deliberately no application menu on Windows (its accelerators would fire for keys the app doesn't intercept; see CLAUDE.md), so "File menu" means a title-bar menu button plus the palette, not a native menu with accelerators.
+    - `Ctrl+O` is free today and so reaches the shell (e.g. Bash's operate-and-get-next); like the other Ctrl bindings it's rebindable.
+  - Opening a folder creates a workspace there (or switches to it if already open) with a shell in that folder.
+  - "Open in unimux" option for Windows File Explorer's right-click menu (optional setting, per-user, removable).
+  - Default folder for new workspaces in Settings (if not already done in A4's Folders item; merge with it rather than duplicating). A4 has no Folders item, so this one adds it.
 
 ---
 
@@ -346,6 +372,8 @@ Note: the current bindings take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, 
 | `Ctrl+Shift+N` | New agent + worktree | D1 |
 | `Ctrl+Shift+A` | Fleet view | D2 |
 | `Ctrl+Shift+G` | Search all panes | E5 |
+| `Ctrl+Shift+E` | Toggle file explorer | E13 |
+| `Ctrl+O` | Open folder | E14 |
 | `Ctrl+Shift+W` | Close pane (all its tabs) | E11 |
 | `Ctrl+Shift+K` | Clear scrollback (done) | A0 |
 | `Alt+Shift+Arrows` | Resize pane | E11 |
