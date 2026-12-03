@@ -406,6 +406,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   offerDevServers: true,
   reloadBrowserOnServerRestart: true,
   snippets: DEFAULT_SNIPPETS,
+  automations: [],
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

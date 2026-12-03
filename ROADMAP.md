@@ -270,7 +270,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Per agent: a list of state changes and notifications with times ("waiting 2m", "error: npm test failed").
   - Export as text.
 
-- [ ] **E10. Automation hooks**
+- [x] **E10. Automation hooks**
   - Settings: run a command on events (agent waiting, done or error; port opened), with the event data as environment variables. Example: a webhook that sends a phone notification. Off by default, with a test button.
   - CLI additions (subject to A2 pane permissions):
     - `unimux spawn --workspace <name> -- <command>` (the command from B5)

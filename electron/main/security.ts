@@ -277,6 +277,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'ports:open-offer': [id, req(int(1, 65535))],
   'ports:dismiss-offer': [id, req(int(1, 65535))],
   'activity:get': [id],
+  'automation:test': [req(shape({ event: req(oneOf('waiting', 'done', 'error', 'port')), command: req(str(4000)) }))],
   // E9/E11: a text file the user saves (activity export, scrollback export).
   'sys:save-text': [req(str(255)), req(str(16 * 1024 * 1024))],
   'folders:add-to-workspace': [req(str(4096))],

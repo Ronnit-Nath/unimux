@@ -10,6 +10,8 @@ import { explorerRoot } from '../../src/shared/fileTree';
 import { detectChoices, promptLines } from '../../src/shared/quickReply';
 import { searchPanes } from '../main/searchPanes';
 import { openRecipe, readRecipeFor, saveRecipe, type RecipeDeps } from '../main/recipes';
+import { runAutomationCommand } from '../main/automations';
+import { automationEnv, sampleAutomationEvent, type AutomationEventName } from '../../src/shared/automations';
 import type { SearchOptions } from '../../src/shared/searchAll';
 
 export { HOST_METHOD_NAMES } from './methodNames';
@@ -132,6 +134,10 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'recipe:read': (_c, folder: string) => readRecipeFor(recipeDeps(), folder),
     'recipe:open': (_c, folder: string) => openRecipe(recipeDeps(), folder),
     'recipe:save': (_c, workspaceId: string, overwrite: boolean) => saveRecipe(recipeDeps(), workspaceId, overwrite),
+
+    // E10: Settings -> Automations' Test button: the command with sample event data.
+    'automation:test': (_c, def: { event: AutomationEventName; command: string }) =>
+      runAutomationCommand(def.command, automationEnv(sampleAutomationEvent(def.event)), 15_000),
 
     // E9: a pane's activity timeline.
     'activity:get': (_c, surfaceId: string) => core.activity.get(surfaceId),

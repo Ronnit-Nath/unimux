@@ -68,5 +68,6 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'ports:open-offer',
   'ports:dismiss-offer',
   'activity:get',
+  'automation:test',
   'client:focus',
 ];

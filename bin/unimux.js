@@ -75,8 +75,14 @@ const BOOLEAN_FLAGS = new Set([
 function parseCliArgs(argv) {
   const positionals = [];
   const flags = {};
+  // Everything after a bare `--` is a command line (unimux spawn -- npm run dev).
+  let rest = null;
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
+    if (token === '--') {
+      rest = argv.slice(i + 1);
+      break;
+    }
     if (token.startsWith('--')) {
       const eq = token.indexOf('=');
       if (eq !== -1) {
@@ -104,22 +110,25 @@ function parseCliArgs(argv) {
       positionals.push(token);
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, rest };
 }
 
-function sendControlRequest(conn, command, args) {
+function sendControlRequest(conn, command, args, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const client = net.createConnection(conn.socketPath);
     let buffer = '';
     let helloDone = false;
     const id = `cli_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    const timer = setTimeout(() => {
-      client.destroy();
-      reject(new Error(`Timed out talking to Unimux at ${conn.socketPath}`));
-    }, 8000);
+    // wait blocks until a pane gets to a state: no timeout of our own unless asked (0 = none).
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          client.destroy();
+          reject(new Error(`Timed out talking to Unimux at ${conn.socketPath}`));
+        }, timeoutMs)
+      : null;
     const finish = (fn, value) => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       client.end();
       fn(value);
     };
@@ -202,6 +211,14 @@ Workspace & Pane Commands:
   close-pane [--pane P]
   toggle-zoom
 
+Agents & Automation:
+  list                                     Every workspace, pane and surface with its state
+  spawn [--workspace W] [--title T] -- <command>
+                                           A new pane in that workspace running <command>
+  wait [--pane P | --surface S] --state waiting|done|error|running|idle [--timeout SEC]
+                                           Block until the pane's agent is in that state
+                                           ("done": it finished or exited)
+
 Terminal I/O Commands:
   send [--surface S] [--enter] <text>      Send text to a terminal surface
   send-key [--surface S] <key>             Send special key (enter, tab, ctrl-c, esc, up, ...)
@@ -250,7 +267,7 @@ Targeting:
 Permissions:
   Inside a pane the CLI uses that pane's own token (UNIMUX_TOKEN). By default a pane can
   only report about, read and type into itself: status, notify, set-status, set-progress, log,
-  read-screen, send, send-key, identify, ping. Anything else (other panes, splits,
+  read-screen, send, send-key, wait (on itself), identify, ping. Anything else (other panes, splits,
   closing, browser) needs "Allow control of other panes" from the pane's menu in Unimux.
   Outside Unimux the CLI reads the app credential from the user-only control.json
   (UNIMUX_CONTROL_FILE overrides its location).
@@ -359,7 +376,7 @@ async function runHook(positionals) {
 }
 
 async function main() {
-  const { positionals, flags } = parseCliArgs(process.argv.slice(2));
+  const { positionals, flags, rest } = parseCliArgs(process.argv.slice(2));
   const cmd = positionals[0];
 
   if (cmd === 'hook') {
@@ -391,7 +408,29 @@ async function main() {
   let rpcCommand = cmd;
   let rpcArgs = { ...baseArgs };
 
+  let requestTimeoutMs = 8000;
   switch (cmd) {
+    // E10
+    case 'list':
+      break;
+
+    case 'spawn': {
+      const command = rest && rest.length ? rest.join(' ') : positionals.slice(1).join(' ');
+      if (!command) throw new Error('Usage: unimux spawn [--workspace <name>] [--title <t>] -- <command>');
+      rpcArgs = { ...baseArgs, command, title: flags.title, cwd: flags.cwd, shell: flags.shell };
+      break;
+    }
+
+    case 'wait': {
+      const state = flags.state || positionals[1];
+      if (!state) throw new Error('Usage: unimux wait [--pane P | --surface S] --state waiting|done|error|running|idle [--timeout <seconds>]');
+      const timeout = flags.timeout !== undefined ? Number(flags.timeout) : undefined;
+      rpcArgs = { ...baseArgs, state, ...(timeout !== undefined && Number.isFinite(timeout) ? { timeout } : {}) };
+      // The server stops at --timeout; give the answer a few seconds to arrive.
+      requestTimeoutMs = timeout !== undefined && Number.isFinite(timeout) ? (timeout + 5) * 1000 : 0;
+      break;
+    }
+
     case 'ping':
     case 'identify':
     case 'tree':
@@ -561,7 +600,7 @@ async function main() {
   }
 
   const conn = resolveConnection(typeof flags.socket === 'string' ? flags.socket : undefined);
-  const data = await sendControlRequest(conn, rpcCommand, rpcArgs);
+  const data = await sendControlRequest(conn, rpcCommand, rpcArgs, requestTimeoutMs);
 
   if (flags.json) {
     console.log(JSON.stringify(data, null, 2));

@@ -84,6 +84,8 @@ export interface ControlServerHooks {
    * 'done' means idle.
    */
   onPaneReport?: (surfaceId: string, state: PaneReportState, message: string | undefined) => void;
+  /** E10: `unimux spawn` types its command into the new shell at its first prompt. */
+  onTypeAtPrompt?: (surfaceId: string, command: string) => Promise<void>;
   /**
    * C1: `subscribe`, `app.*` and `host.*` from the app credential (panes get `forbidden`).
    * Served by the background host; without this hook they are unknown commands.
@@ -135,7 +137,11 @@ const SELF_COMMANDS = new Set([
   'read-screen',
   'send',
   'send-key',
+  // E10: waiting on your own pane's state (any other pane needs the grant).
+  'wait',
 ]);
+type WaitState = 'waiting' | 'done' | 'error' | 'running' | 'idle';
+const WAIT_STATES: readonly WaitState[] = ['waiting', 'done', 'error', 'running', 'idle'];
 const UNTARGETED_SELF_COMMANDS = new Set(['ping', 'identify']);
 
 export function userHash(): string {
@@ -426,12 +432,41 @@ export class ControlServer {
     }
 
     try {
-      const data = await this.dispatch(msg.command, args, role);
+      const data = await this.dispatch(msg.command, args, role, session.conn);
       send({ type: 'response', id, ok: true, data: data ?? null });
     } catch (err) {
       const code = err instanceof ControlCommandError ? err.code : 'failed';
       fail(code, err instanceof Error ? err.message : String(err));
     }
+  }
+
+  private waitForState(surfaceId: string, want: WaitState, timeoutMs: number, conn?: Pick<ControlConnection, 'onClose'>): Promise<unknown> {
+    const check = (): { done: true; value: unknown } | { done: false; gone?: boolean } => {
+      const s = this.mux.getSurface(surfaceId);
+      if (!s || s.type !== 'terminal') return { done: false, gone: true };
+      const a = s.agent;
+      const hit = want === 'done' ? Boolean(a && (a.exit || a.state === 'idle')) : Boolean(a && !a.exit && a.state === want);
+      return hit ? { done: true, value: { surfaceId, state: want, agent: a?.agentName ?? null, message: a?.message ?? null } } : { done: false };
+    };
+    const first = check();
+    if (first.done) return Promise.resolve(first.value);
+    if (first.gone) return Promise.reject(new Error(`Surface ${surfaceId} is not a terminal`));
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (fn: () => void) => {
+        this.mux.off('changed', onChanged);
+        if (timer) clearTimeout(timer);
+        fn();
+      };
+      const onChanged = () => {
+        const r = check();
+        if (r.done) finish(() => resolve(r.value));
+        else if (r.gone) finish(() => reject(new Error(`The pane closed before it was ${want}`)));
+      };
+      this.mux.on('changed', onChanged);
+      if (timeoutMs) timer = setTimeout(() => finish(() => reject(new ControlCommandError('failed', `Timed out waiting for ${want}`))), timeoutMs);
+      conn?.onClose(() => finish(() => reject(new Error('The caller went away'))));
+    });
   }
 
   private isGranted(surfaceId: string): boolean {
@@ -469,6 +504,8 @@ export class ControlServer {
     command: string,
     rawArgs: Record<string, unknown>,
     caller: CallerContext = APP_CALLER,
+    /** The connection asking, when there is one: `wait` stops listening when it closes. */
+    conn?: Pick<ControlConnection, 'onClose'>,
   ): Promise<unknown> {
     const args = this.authorize(command, rawArgs, caller);
     const str = (key: string): string | undefined =>
@@ -528,6 +565,63 @@ export class ControlServer {
             })),
           })),
         };
+      }
+
+      // E10: a summary of every workspace, pane and surface with its state.
+      case 'list': {
+        const snap = this.mux.getSnapshot();
+        return snap.workspaces.map((ws, index) => ({
+          index: index + 1,
+          workspaceId: ws.id,
+          title: ws.customTitle ?? ws.title,
+          folder: ws.folder ?? ws.cwd,
+          active: ws.id === snap.activeWorkspaceId,
+          branch: snap.metadata[ws.id]?.git?.branch ?? null,
+          ports: snap.metadata[ws.id]?.ports ?? [],
+          panes: collectPanes(ws.root).map((pane) => ({
+            paneId: pane.id,
+            focused: pane.id === ws.focusedPaneId,
+            surfaces: pane.surfaceIds
+              .map((sid) => snap.surfaces[sid])
+              .filter(Boolean)
+              .map((s) =>
+                s.type === 'browser'
+                  ? { surfaceId: s.id, type: 'browser', title: s.customTitle ?? s.title, active: s.id === pane.activeSurfaceId, url: s.url }
+                  : {
+                      surfaceId: s.id,
+                      type: 'terminal',
+                      title: s.customTitle ?? s.title,
+                      active: s.id === pane.activeSurfaceId,
+                      cwd: s.cwd,
+                      state: s.agent ? (s.agent.exit ? 'exited' : s.agent.state) : null,
+                      agent: s.agent?.agentName ?? null,
+                      message: s.agent?.message ?? null,
+                    },
+              ),
+          })),
+        }));
+      }
+
+      // E10: a new pane in a workspace (split right of its focused pane) running a command.
+      case 'spawn': {
+        const command = str('command')?.trim();
+        if (!command) throw new Error('spawn needs a command: unimux spawn [--workspace <name>] -- <command>');
+        if (!this.hooks.onTypeAtPrompt) throw new Error('spawn is not available here');
+        const t = target();
+        const res = this.mux.splitWorkspacePane({ workspaceId: t.workspace.id, paneId: t.paneId, orientation: 'right', cwd: str('cwd'), shellProfileId: str('shell') });
+        if (!res) throw new Error('Failed to split pane');
+        const title = str('title');
+        if (title) this.mux.renameSurface(res.surface.id, title);
+        this.hooks.onTypeAtPrompt(res.surface.id, command).catch(() => {});
+        return { workspaceId: res.workspace.id, paneId: res.newPaneId, surfaceId: res.surface.id };
+      }
+
+      // E10: blocks until the pane's agent is in that state ("done" = idle or exited).
+      case 'wait': {
+        const want = str('state');
+        if (!want || !WAIT_STATES.includes(want as WaitState)) throw new Error(`wait needs --state ${WAIT_STATES.join('|')}`);
+        const timeout = num('timeout');
+        return this.waitForState(target().surfaceId, want as WaitState, timeout && timeout > 0 ? timeout * 1000 : 0, conn);
       }
 
       case 'list-workspaces': {

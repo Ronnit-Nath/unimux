@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AutomationEditor } from './AutomationEditor';
 import { SnippetListEditor } from './SnippetListEditor';
 import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
 import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
@@ -374,6 +375,12 @@ export const SettingsModal: React.FC = () => {
           <section>
             <SectionTitle>Snippets</SectionTitle>
             <SnippetListEditor snippets={settings.snippets} />
+          </section>
+
+          {/* E10: Automations */}
+          <section>
+            <SectionTitle>Automations</SectionTitle>
+            <AutomationEditor automations={settings.automations} />
           </section>
 
           {/* Keyboard shortcuts */}

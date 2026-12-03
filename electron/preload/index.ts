@@ -129,6 +129,8 @@ export interface UnimuxApi {
   activityGet: (surfaceId: string) => Promise<ActivityEntry[]>;
   /** E9/E11: asks where to save `text` (a Save dialog, `defaultName` in Downloads); the path, or null when cancelled. */
   saveText: (defaultName: string, text: string) => Promise<string | null>;
+  /** E10: runs an automation's command once with sample event data. */
+  testAutomation: (def: { event: string; command: string }) => Promise<{ code: number | null; output: string; timedOut: boolean; error?: string }>;
   /** A shell in that folder, split right of the focused pane. */
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
@@ -307,6 +309,7 @@ const api: UnimuxApi = {
   dismissPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:dismiss-offer', workspaceId, port),
   activityGet: (surfaceId) => ipcRenderer.invoke('activity:get', surfaceId),
   saveText: (defaultName, text) => ipcRenderer.invoke('sys:save-text', defaultName, text),
+  testAutomation: (def) => ipcRenderer.invoke('automation:test', def),
   onBrowserReload: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, port: number) => cb(port);
     ipcRenderer.on('browser:reload', handler);

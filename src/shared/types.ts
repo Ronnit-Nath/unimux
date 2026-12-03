@@ -1,6 +1,7 @@
 import type { AgentDef } from './agents';
 import type { RecentFolder } from './folders';
 import type { SnippetDef } from './snippets';
+import type { AutomationDef } from './automations';
 
 export type { AgentDef, RecentFolder, SnippetDef };
 
@@ -276,6 +277,8 @@ export interface AppSettings {
   reloadBrowserOnServerRestart: boolean;
   /** E8: saved commands and prompts for the palette (with {branch} {cwd} {folder} {workspace}). */
   snippets: SnippetDef[];
+  /** E10: commands run on agent / port events (empty = none). */
+  automations: AutomationDef[];
 }
 
 /** An error the renderer reports to main.log (a panel's error boundary, or an uncaught error). */

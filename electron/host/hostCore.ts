@@ -1,4 +1,8 @@
 import { EventEmitter } from 'node:events';
+import { AutomationRunner } from '../main/automations';
+import { automationEvents } from '../../src/shared/automations';
+import type { PortEvent } from '../../src/shared/devServers';
+import type { AgentStatus } from '../../src/shared/types';
 import { ActivityLog } from '../../src/shared/activity';
 import { wireActivity } from '../main/activityLog';
 import { PortWatcher } from '../../src/shared/devServers';
@@ -79,6 +83,11 @@ export class HostCore extends EventEmitter {
   private readonly portWatcher = new PortWatcher();
   /** E9: each pane's state changes, notifications and exits (in memory). */
   readonly activity = new ActivityLog();
+  /** E10: Settings -> Automations, run on agent and port events. */
+  readonly automations = new AutomationRunner(
+    () => this.mux.getSettings().automations ?? [],
+    (m) => this.log(m),
+  );
   private readonly controlFilePath: string;
   private readonly methods: ReturnType<typeof createAppMethods>;
   private readonly processSnapshotter = new ProcessSnapshotter();
@@ -121,6 +130,7 @@ export class HostCore extends EventEmitter {
         onConfirmBrowserEval: (script, surfaceId) => this.hub.confirmBrowserEval(script, surfaceId),
         onPaneReport: (surfaceId, state, message) => this.paneStates.report(surfaceId, state, message),
         onHostCommand: (command, args, conn) => this.handleHostCommand(command, args, conn),
+        onTypeAtPrompt: (surfaceId, command) => this.worktreeDeps().typeAtPrompt(surfaceId, command),
       },
       { auth: this.auth, socketPath },
     );
@@ -179,6 +189,7 @@ export class HostCore extends EventEmitter {
     // terminal surface has its PTY by the time a client hears about it.
     this.unwire.push(wireSurfacesToPtys(this.mux, this.pty));
     this.unwire.push(wireActivity(this.mux, this.activity));
+    this.unwire.push(this.wireAutomations());
     // B1 states -> surfaces, and B3 alerts on transitions.
     const attention = new AttentionMonitor({
       mux: this.mux,
@@ -306,6 +317,42 @@ export class HostCore extends EventEmitter {
       .typeAtPrompt(res.surface.id, def.command)
       .catch((err) => this.log(`couldn't start ${def.command}: ${String(err)}`));
     return { surfaceId: res.surface.id };
+  }
+
+  /** E10: agent state changes and new dev server ports fire the matching automations. */
+  private wireAutomations(): () => void {
+    const onAgent = (surfaceId: string, next: AgentStatus | undefined, prev: AgentStatus | undefined) => {
+      const events = automationEvents(prev, next);
+      if (!events.length) return;
+      const ws = this.mux.getWorkspaceForSurface(surfaceId);
+      const s = this.mux.getSurface(surfaceId);
+      for (const event of events) {
+        void this.automations.fire({
+          event,
+          workspace: ws ? (ws.customTitle ?? ws.title) : '',
+          workspaceId: ws?.id ?? '',
+          surfaceId,
+          paneTitle: s ? (s.customTitle ?? s.title) : undefined,
+          agent: next?.agentName,
+          state: next?.exit ? 'exited' : next?.state,
+          message: next?.message,
+        });
+      }
+    };
+    const onPorts = (events: PortEvent[]) => {
+      for (const e of events) {
+        if (e.kind !== 'opened') continue;
+        const ws = this.mux.getWorkspace(e.workspaceId);
+        if (ws?.id !== e.workspaceId) continue;
+        void this.automations.fire({ event: 'port', workspace: ws.customTitle ?? ws.title, workspaceId: ws.id, port: e.port });
+      }
+    };
+    this.mux.on('agent', onAgent);
+    this.on('ports', onPorts);
+    return () => {
+      this.mux.off('agent', onAgent);
+      this.off('ports', onPorts);
+    };
   }
 
   /** D1: what New Agent + Worktree and closing a worktree workspace need from the host. */
