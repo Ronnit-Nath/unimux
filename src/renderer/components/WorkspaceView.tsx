@@ -30,7 +30,7 @@ export const WorkspaceView: React.FC<Props> = ({ workspace, isActiveWorkspace })
         <PaneView
           pane={zoomedPane}
           workspaceId={workspace.id}
-          isFocused={true}
+          isFocused={isActiveWorkspace}
           isZoomed={true}
           totalPanes={totalPanes}
         />
@@ -38,6 +38,7 @@ export const WorkspaceView: React.FC<Props> = ({ workspace, isActiveWorkspace })
         <LayoutNodeView
           node={workspace.root}
           workspace={workspace}
+          isActiveWorkspace={isActiveWorkspace}
           totalPanes={totalPanes}
         />
       )}
@@ -48,28 +49,31 @@ export const WorkspaceView: React.FC<Props> = ({ workspace, isActiveWorkspace })
 const LayoutNodeView: React.FC<{
   node: LayoutNode;
   workspace: Workspace;
+  /** A pane only counts as focused while its workspace is shown, so switching to it focuses it. */
+  isActiveWorkspace: boolean;
   totalPanes: number;
-}> = ({ node, workspace, totalPanes }) => {
+}> = ({ node, workspace, isActiveWorkspace, totalPanes }) => {
   if (node.kind === 'pane') {
     return (
       <PaneView
         pane={node}
         workspaceId={workspace.id}
-        isFocused={workspace.focusedPaneId === node.id}
+        isFocused={isActiveWorkspace && workspace.focusedPaneId === node.id}
         isZoomed={false}
         totalPanes={totalPanes}
       />
     );
   }
 
-  return <SplitNodeView node={node} workspace={workspace} totalPanes={totalPanes} />;
+  return <SplitNodeView node={node} workspace={workspace} isActiveWorkspace={isActiveWorkspace} totalPanes={totalPanes} />;
 };
 
 const SplitNodeView: React.FC<{
   node: SplitNode;
   workspace: Workspace;
+  isActiveWorkspace: boolean;
   totalPanes: number;
-}> = ({ node, workspace, totalPanes }) => {
+}> = ({ node, workspace, isActiveWorkspace, totalPanes }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [liveRatio, setLiveRatio] = useState<number | null>(null);
@@ -133,7 +137,7 @@ const SplitNodeView: React.FC<{
           overflow: 'hidden',
         }}
       >
-        <LayoutNodeView node={node.first} workspace={workspace} totalPanes={totalPanes} />
+        <LayoutNodeView node={node.first} workspace={workspace} isActiveWorkspace={isActiveWorkspace} totalPanes={totalPanes} />
       </div>
 
       <div
@@ -151,7 +155,7 @@ const SplitNodeView: React.FC<{
           overflow: 'hidden',
         }}
       >
-        <LayoutNodeView node={node.second} workspace={workspace} totalPanes={totalPanes} />
+        <LayoutNodeView node={node.second} workspace={workspace} isActiveWorkspace={isActiveWorkspace} totalPanes={totalPanes} />
       </div>
     </div>
   );

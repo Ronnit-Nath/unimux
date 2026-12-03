@@ -13,12 +13,14 @@ import { WorkspaceView } from './components/WorkspaceView';
 import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
 import { requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
+import { useRestoreTerminalFocus } from './hooks/useRestoreTerminalFocus';
 import { useMuxStore } from './store/useMuxStore';
 
 export const App: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
   const theme = useMuxStore((s) => s.theme);
   const setSnapshot = useMuxStore((s) => s.setSnapshot);
+  useRestoreTerminalFocus();
 
   // Apply CSS custom properties whenever theme changes
   useEffect(() => {
