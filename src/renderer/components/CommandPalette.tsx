@@ -19,6 +19,7 @@ import {
   Settings,
   Terminal,
   RefreshCw,
+  TextCursorInput,
   Radio,
   FileJson,
   FileOutput,
@@ -29,6 +30,7 @@ import { useMuxStore } from '@renderer/store/useMuxStore';
 import { findPane } from '@shared/splitTree';
 import { openRecipePicker, saveWorkspaceRecipe } from '@renderer/services/recipeActions';
 import { startBroadcastChoice } from '@renderer/services/broadcast';
+import { sendSnippet } from '@renderer/services/snippets';
 import { requestCloseFolder, requestCloseWorkspace } from '@renderer/services/closeActions';
 import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
 import { folderName } from '@shared/worktrees';
@@ -311,6 +313,17 @@ export const CommandPalette: React.FC = () => {
         run: () => void window.unimux.selectWorkspace(ws.id),
       });
     });
+
+    // E8: snippets go to the focused pane, or every pane chosen for broadcast input.
+    for (const snippet of snapshot.settings.snippets ?? []) {
+      base.push({
+        id: `snippet-${snippet.id}`,
+        label: `Snippet: ${snippet.name}`,
+        category: 'Snippet',
+        icon: <TextCursorInput size={14} />,
+        run: () => sendSnippet(snippet),
+      });
+    }
 
     for (const theme of THEMES) {
       base.push({

@@ -261,7 +261,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Select several panes and type into all of them at once, with a clear banner while it's on and Esc to stop.
   - Never includes panes you didn't select.
 
-- [ ] **E8. Snippets**
+- [x] **E8. Snippets**
   - Saved commands and prompts in the palette (e.g. "run tests", "review this diff").
   - Send to the focused pane or to every selected agent.
   - Variables such as `{branch}` and `{cwd}`.

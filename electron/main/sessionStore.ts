@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { sanitizeSnippets } from '../../src/shared/snippets';
 import path from 'node:path';
 import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
@@ -234,6 +235,11 @@ export function sanitizeSettingsPatch(patch: unknown): Partial<AppSettings> {
     if (k === 'agents') {
       const agents = sanitizeAgentDefs(value);
       if (agents) out.agents = agents;
+      continue;
+    }
+    if (k === 'snippets') {
+      const snippets = sanitizeSnippets(value);
+      if (snippets) out.snippets = snippets;
       continue;
     }
     const expected = typeof DEFAULT_SETTINGS[k];

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SnippetListEditor } from './SnippetListEditor';
 import { Check, Copy, Settings, Terminal, X } from 'lucide-react';
 import { DEFAULT_SETTINGS, THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
@@ -367,6 +368,12 @@ export const SettingsModal: React.FC = () => {
             <AgentListEditor agents={settings.agents} />
             <div style={{ height: 10 }} />
             <AgentIntegrations />
+          </section>
+
+          {/* E8: Snippets */}
+          <section>
+            <SectionTitle>Snippets</SectionTitle>
+            <SnippetListEditor snippets={settings.snippets} />
           </section>
 
           {/* Keyboard shortcuts */}

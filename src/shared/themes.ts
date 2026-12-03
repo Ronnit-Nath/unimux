@@ -1,3 +1,4 @@
+import { DEFAULT_SNIPPETS } from './snippets';
 import { defaultAgents } from './agents';
 import type { AppSettings, ThemePalette } from './types';
 
@@ -404,6 +405,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editorCommand: 'code',
   offerDevServers: true,
   reloadBrowserOnServerRestart: true,
+  snippets: DEFAULT_SNIPPETS,
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

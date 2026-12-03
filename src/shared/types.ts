@@ -1,7 +1,8 @@
 import type { AgentDef } from './agents';
 import type { RecentFolder } from './folders';
+import type { SnippetDef } from './snippets';
 
-export type { AgentDef, RecentFolder };
+export type { AgentDef, RecentFolder, SnippetDef };
 
 export type SplitDirection = 'horizontal' | 'vertical';
 export type SplitOrientation = 'left' | 'right' | 'up' | 'down';
@@ -273,6 +274,8 @@ export interface AppSettings {
   offerDevServers: boolean;
   /** E4: reload browser panes on a port when its server restarts. */
   reloadBrowserOnServerRestart: boolean;
+  /** E8: saved commands and prompts for the palette (with {branch} {cwd} {folder} {workspace}). */
+  snippets: SnippetDef[];
 }
 
 /** An error the renderer reports to main.log (a panel's error boundary, or an uncaught error). */
