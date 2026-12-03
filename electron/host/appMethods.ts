@@ -9,6 +9,7 @@ import { reviewCommit, reviewDiff, reviewDiscard, reviewOpenPr, reviewPush } fro
 import { explorerRoot } from '../../src/shared/fileTree';
 import { detectChoices, promptLines } from '../../src/shared/quickReply';
 import { searchPanes } from '../main/searchPanes';
+import { openRecipe, readRecipeFor, saveRecipe, type RecipeDeps } from '../main/recipes';
 import type { SearchOptions } from '../../src/shared/searchAll';
 
 export { HOST_METHOD_NAMES } from './methodNames';
@@ -24,6 +25,8 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     if (!ws || ws.id !== workspaceId) throw new Error('Workspace not found');
     return { folder: explorerRoot(ws), baseBranch: ws.worktree?.baseBranch };
   };
+  // E3: recipes type their commands at each new shell's first prompt, like New Agent (D1).
+  const recipeDeps = (): RecipeDeps => ({ mux, typeAtPrompt: core.worktreeDeps().typeAtPrompt, log: (m) => core.log(m) });
   const methods: Record<string, Method> = {
     'mux:get-state': () => mux.getSnapshot(),
 
@@ -124,6 +127,11 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'worktree:status': (_c, workspaceId: string) => worktreeWorkspaceStatus(core.worktreeDeps(), workspaceId),
     'worktree:close-workspace': (_c, workspaceId: string, opts: { remove: boolean; force: boolean }) =>
       closeWorktreeWorkspace(core.worktreeDeps(), workspaceId, opts),
+
+    // E3: workspace recipes (unimux.json). read = the preview; open runs it once confirmed.
+    'recipe:read': (_c, folder: string) => readRecipeFor(recipeDeps(), folder),
+    'recipe:open': (_c, folder: string) => openRecipe(recipeDeps(), folder),
+    'recipe:save': (_c, workspaceId: string, overwrite: boolean) => saveRecipe(recipeDeps(), workspaceId, overwrite),
 
     // E14: Open Folder / Open Recent / Add Folder to Workspace (the host checks the folder exists).
     'folders:open': (_c, folder: string) => mux.openFolder(folder),

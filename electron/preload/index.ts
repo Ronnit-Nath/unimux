@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { FileEntry } from '../../src/shared/fileTree';
+import type { RecipeReadResult } from '../../src/shared/recipe';
 import type { FileDiff } from '../../src/shared/diff';
 import type { LineMatch, SearchOptions } from '../../src/shared/searchAll';
 import type {
@@ -112,6 +113,12 @@ export interface UnimuxApi {
   // E14: folders
   /** A workspace in that folder (the one already open there, or a new one with a shell). */
   openFolder: (folder: string) => Promise<{ workspaceId: string; created: boolean }>;
+  /** E3: the recipe in `folder` (unimux.json): what it would run, or its errors. Opens nothing. */
+  readRecipe: (folder: string) => Promise<RecipeReadResult>;
+  /** E3: sets up the recipe's workspace (after the user confirmed the preview). */
+  openRecipe: (folder: string) => Promise<{ workspaceId: string }>;
+  /** E3: writes the workspace as unimux.json in its folder; resolves to the file. */
+  saveRecipe: (workspaceId: string, overwrite: boolean) => Promise<string>;
   /** A shell in that folder, split right of the focused pane. */
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
@@ -281,6 +288,9 @@ const api: UnimuxApi = {
   closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
   pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
   openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
+  readRecipe: (folder) => ipcRenderer.invoke('recipe:read', folder),
+  openRecipe: (folder) => ipcRenderer.invoke('recipe:open', folder),
+  saveRecipe: (workspaceId, overwrite) => ipcRenderer.invoke('recipe:save', workspaceId, overwrite),
   panePrompt: (surfaceId) => ipcRenderer.invoke('pane:prompt', surfaceId),
   searchAll: (query, opts) => ipcRenderer.invoke('search:all', query, opts),
   onQuickReply: (cb) => {

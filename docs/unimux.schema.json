@@ -1,0 +1,175 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Ronnit-Nath/unimux/blob/main/docs/unimux.schema.json",
+  "title": "Unimux workspace recipe (unimux.json)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "The workspace title."
+    },
+    "env": {
+      "type": "object",
+      "description": "Environment variables for the terminals.",
+      "propertyNames": {
+        "pattern": "^(?!UNIMUX_)[A-Za-z_][A-Za-z0-9_]{0,127}$",
+        "errorMessage": "is not a usable variable name (letters, digits and _, not starting with a digit; UNIMUX_* are set by Unimux)"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 32767
+      },
+      "maxProperties": 64
+    },
+    "layout": {
+      "$ref": "#/definitions/node"
+    },
+    "browser": {
+      "type": "string",
+      "pattern": "^https?://",
+      "maxLength": 8192,
+      "errorMessage": "must be an http:// or https:// address",
+      "description": "Opens a browser split on the right."
+    }
+  },
+  "definitions": {
+    "node": {
+      "description": "A pane (a list of tabs) or a split of two nodes.",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/pane"
+        },
+        {
+          "$ref": "#/definitions/split"
+        }
+      ]
+    },
+    "pane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pane"
+      ],
+      "properties": {
+        "pane": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/definitions/tab"
+          }
+        }
+      }
+    },
+    "split": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "split",
+        "first",
+        "second"
+      ],
+      "properties": {
+        "split": {
+          "enum": [
+            "right",
+            "down"
+          ],
+          "description": "\"right\": side by side; \"down\": one above the other."
+        },
+        "ratio": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.9,
+          "description": "The first node's share (default 0.5)."
+        },
+        "first": {
+          "$ref": "#/definitions/node"
+        },
+        "second": {
+          "$ref": "#/definitions/node"
+        }
+      }
+    },
+    "tab": {
+      "description": "A terminal, or a browser when it has a \"url\".",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/browserTab"
+        },
+        {
+          "$ref": "#/definitions/terminalTab"
+        }
+      ]
+    },
+    "browserTab": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://",
+          "maxLength": 8192,
+          "errorMessage": "must be an http:// or https:// address"
+        }
+      }
+    },
+    "terminalTab": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "cwd": {
+          "type": "string",
+          "maxLength": 1024,
+          "description": "Relative to the recipe's folder."
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "Typed at the first prompt."
+        },
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "An agent id from Settings -> Agents."
+        },
+        "env": {
+          "type": "object",
+          "description": "Environment variables for the terminals.",
+          "propertyNames": {
+            "pattern": "^(?!UNIMUX_)[A-Za-z_][A-Za-z0-9_]{0,127}$",
+            "errorMessage": "is not a usable variable name (letters, digits and _, not starting with a digit; UNIMUX_* are set by Unimux)"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 32767
+          },
+          "maxProperties": 64
+        },
+        "shell": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "A shell profile id; the default shell when left out."
+        }
+      }
+    }
+  }
+}

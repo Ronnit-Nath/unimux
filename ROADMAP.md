@@ -239,7 +239,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Buttons for detected choices (Yes/No, numbered options), or a text box. Sends keystrokes to that pane.
   - Never answers automatically.
 
-- [ ] **E3. Workspace recipes**
+- [x] **E3. Workspace recipes**
   - Optional `unimux.json` in a repo describing panes, layout, commands, agents, environment variables and a browser URL.
   - "Open recipe" sets all of it up; "Save current as recipe" writes one.
   - Validate against a JSON schema and show errors clearly.

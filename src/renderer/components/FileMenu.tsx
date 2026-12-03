@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderOpen, FolderPlus, FolderX, Pin, PinOff, X } from 'lucide-react';
+import { FileJson, FileOutput, FolderOpen, FolderPlus, FolderX, Pin, PinOff, X } from 'lucide-react';
 import { folderName } from '@shared/worktrees';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
 import { requestCloseFolder } from '@renderer/services/closeActions';
+import { openRecipePicker, saveWorkspaceRecipe } from '@renderer/services/recipeActions';
 
 /**
  * E14: the title bar's File menu: Open Folder…, Open Recent (pin / remove), Add Folder to
@@ -97,6 +98,9 @@ export const FileMenu: React.FC = () => {
               </button>
             </div>
           ))}
+          <div className="title-menu-sep" />
+          <MenuItem icon={<FileJson size={13} />} label="Open Recipe…" onClick={() => run(openRecipePicker)} />
+          <MenuItem icon={<FileOutput size={13} />} label="Save Workspace as Recipe" onClick={() => run(() => saveWorkspaceRecipe())} />
           <div className="title-menu-sep" />
           <MenuItem icon={<FolderPlus size={13} />} label="Add Folder to Workspace…" onClick={() => run(addFolderPicker)} />
           <MenuItem

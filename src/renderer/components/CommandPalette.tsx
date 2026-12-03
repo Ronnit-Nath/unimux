@@ -19,10 +19,13 @@ import {
   Settings,
   Terminal,
   RefreshCw,
+  FileJson,
+  FileOutput,
 } from 'lucide-react';
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { openRecipePicker, saveWorkspaceRecipe } from '@renderer/services/recipeActions';
 import { requestCloseFolder, requestCloseWorkspace } from '@renderer/services/closeActions';
 import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
 import { folderName } from '@shared/worktrees';
@@ -215,6 +218,20 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('open-folder'),
         icon: <FolderOpen size={14} />,
         run: () => void openFolderPicker(),
+      },
+      {
+        id: 'open-recipe',
+        label: 'Open Recipe… (unimux.json)',
+        category: 'File',
+        icon: <FileJson size={14} />,
+        run: () => void openRecipePicker(),
+      },
+      {
+        id: 'save-recipe',
+        label: 'Save Workspace as Recipe',
+        category: 'File',
+        icon: <FileOutput size={14} />,
+        run: () => void saveWorkspaceRecipe(),
       },
       {
         id: 'add-folder',

@@ -71,6 +71,8 @@ export interface TerminalSurface {
    * crashed or the PC restarted). The pane offers to resume it; nothing runs by itself.
    */
   restoredAgent?: { agentName: string; savedAt: number };
+  /** E3: environment variables a recipe gave this terminal (saved: a restored shell gets them again). */
+  env?: Record<string, string>;
   createdAt: number;
 }
 
@@ -347,6 +349,8 @@ export interface PtySpawnOptions {
   paneId: string;
   cwd?: string;
   shellProfileId?: string;
+  /** E3: a recipe's environment variables. */
+  env?: Record<string, string>;
   cols?: number;
   rows?: number;
 }

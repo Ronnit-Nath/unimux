@@ -29,10 +29,12 @@ import type {
   BrowserSurface,
   PaneState,
   FocusDirection,
+  LayoutNode,
   LogEntry,
   MuxStateSnapshot,
   NotificationItem,
   ShellProfile,
+  SplitDirection,
   SplitOrientation,
   Surface,
   TerminalSurface,
@@ -54,6 +56,14 @@ import {
 } from '../../src/shared/folders';
 
 const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
+
+/** E3: a recipe's layout as the host builds it (cwd absolute; env merged per terminal). */
+export type RecipePlanTab =
+  | { type: 'terminal'; cwd: string; title?: string; shellProfileId?: string; env?: Record<string, string> }
+  | { type: 'browser'; url: string; title?: string };
+export type RecipePlanNode =
+  | { pane: RecipePlanTab[] }
+  | { split: SplitDirection; ratio: number; first: RecipePlanNode; second: RecipePlanNode };
 
 export class MuxStateManager extends EventEmitter {
   private workspaces: Workspace[] = [];
@@ -301,6 +311,75 @@ export class MuxStateManager extends EventEmitter {
     }
     this.emitChanged();
     return { workspace, surface, paneId: pane.id };
+  }
+
+  /**
+   * E3: a new workspace laid out from a recipe. Returns the surface ids in the recipe's tab
+   * order (depth first), so the caller can type each tab's command.
+   */
+  createWorkspaceFromPlan(opts: { title?: string; folder: string; plan: RecipePlanNode }): { workspace: Workspace; surfaceIds: string[] } {
+    const now = Date.now();
+    const surfaceIds: string[] = [];
+    const build = (node: RecipePlanNode): LayoutNode => {
+      if ('pane' in node) {
+        const ids = node.pane.map((tab) => {
+          const id = createId('surf');
+          surfaceIds.push(id);
+          if (tab.type === 'browser') {
+            this.surfaces[id] = {
+              id,
+              type: 'browser',
+              title: tab.title || safeUrlTitle(tab.url),
+              ...(tab.title ? { customTitle: tab.title } : {}),
+              url: tab.url,
+              createdAt: now,
+            } satisfies BrowserSurface;
+          } else {
+            const surface = this.newTerminalSurface(id, tab.cwd, tab.shellProfileId, now);
+            if (tab.title) surface.customTitle = tab.title;
+            if (tab.env) surface.env = { ...tab.env };
+            this.surfaces[id] = surface;
+          }
+          return id;
+        });
+        return createPaneNode(ids, ids[0]);
+      }
+      return {
+        kind: 'split',
+        id: createId('split'),
+        direction: node.split,
+        ratio: Math.min(0.9, Math.max(0.1, node.ratio)),
+        first: build(node.first),
+        second: build(node.second),
+      };
+    };
+    const root = build(opts.plan);
+    const firstPane = collectPanes(root)[0];
+    const workspace: Workspace = {
+      id: createId('ws'),
+      title: opts.title || path.basename(opts.folder) || opts.folder,
+      ...(opts.title ? { customTitle: opts.title } : {}),
+      color: WORKSPACE_COLORS[this.workspaces.length % WORKSPACE_COLORS.length],
+      root,
+      focusedPaneId: firstPane.id,
+      zoomedPaneId: null,
+      cwd: opts.folder,
+      folder: opts.folder,
+      statuses: {},
+      progress: null,
+      logs: [],
+      unreadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.workspaces = [...this.workspaces, workspace];
+    this.activeWorkspaceId = workspace.id;
+    this.emitChanged();
+    return { workspace, surfaceIds };
+  }
+
+  getShellProfiles(): ShellProfile[] {
+    return this.shellProfiles;
   }
 
   /** E14: Settings' default folder for new workspaces, when set and still there. */

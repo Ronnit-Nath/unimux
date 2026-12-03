@@ -17,6 +17,7 @@ export function terminalSurfaceEntries(snapshot: MuxStateSnapshot): TerminalSpaw
           paneId: pane.id,
           cwd: surface.cwd,
           shellProfileId: surface.shellProfileId,
+          ...(surface.env ? { env: surface.env } : {}),
         });
       }
     }

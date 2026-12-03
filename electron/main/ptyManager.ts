@@ -57,6 +57,8 @@ export interface PtyEnvOptions {
   surfaceId: string;
   /** The pane's control-pipe token (UNIMUX_TOKEN). */
   token?: string;
+  /** E3: a recipe's variables (UNIMUX_* are ignored). */
+  extraEnv?: Record<string, string>;
 }
 
 /** Environment for a pane's shell: the parent env plus `bin/` on PATH and the UNIMUX_* ids. */
@@ -74,6 +76,9 @@ export function buildPtyEnv(
   if (opts.binDir && !currentPath.split(path.delimiter).includes(opts.binDir)) {
     env[pathKey] = currentPath ? `${opts.binDir}${path.delimiter}${currentPath}` : opts.binDir;
   }
+
+  // E3: a recipe's variables, before Unimux's own (which they can't replace).
+  for (const [k, v] of Object.entries(opts.extraEnv ?? {})) if (!/^UNIMUX_/i.test(k)) env[k] = v;
 
   env.TERM = 'xterm-256color';
   env.COLORTERM = 'truecolor';
@@ -99,6 +104,8 @@ export interface TerminalSpawnEntry {
   paneId: string;
   cwd?: string;
   shellProfileId?: string;
+  /** E3: a recipe's environment variables for this terminal. */
+  env?: Record<string, string>;
 }
 
 /** Scrollback lines saved per terminal for C2 (the screen model keeps more). */
@@ -195,6 +202,7 @@ export class PtyManager extends EventEmitter {
       paneId: opts.paneId,
       surfaceId: opts.surfaceId,
       token: this.auth?.issuePaneToken(opts.surfaceId),
+      extraEnv: opts.env,
     });
     const launch = applyShellIntegration(profile, { ...this.shellIntegration, env: baseEnv });
 

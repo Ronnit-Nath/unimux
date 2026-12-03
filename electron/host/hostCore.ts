@@ -139,7 +139,7 @@ export class HostCore extends EventEmitter {
     return this.auth.appToken;
   }
 
-  private log(message: string): void {
+  log(message: string): void {
     this.opts.log?.(message);
   }
 

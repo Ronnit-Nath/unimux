@@ -27,7 +27,11 @@ export interface UiOverlayState {
   findTerminalSurfaceId: string | null;
   /** The restart-the-host question: after an update ('updated') or from the palette ('manual'). */
   hostRestartPrompt: 'updated' | 'manual' | null;
+  /** E3: the recipe preview (Open Recipe) or the replace question (Save as Recipe). */
+  recipeDialog: RecipeDialogState | null;
 }
+
+export type RecipeDialogState = { mode: 'open'; folder: string } | { mode: 'replace'; workspaceId: string; message: string };
 
 interface MuxStore extends UiOverlayState {
   snapshot: MuxStateSnapshot | null;
@@ -51,6 +55,7 @@ interface MuxStore extends UiOverlayState {
   setFindTerminalSurfaceId: (surfaceId: string | null) => void;
   closeAllOverlays: () => void;
   setHostRestartPrompt: (prompt: 'updated' | 'manual' | null) => void;
+  setRecipeDialog: (dialog: RecipeDialogState | null) => void;
 }
 
 export const useMuxStore = create<MuxStore>((set, get) => ({
@@ -71,6 +76,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   notice: null,
   findTerminalSurfaceId: null,
   hostRestartPrompt: null,
+  recipeDialog: null,
 
   setSnapshot: (incoming) => {
     // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
@@ -164,6 +170,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   showNotice: (text) => set((s) => ({ notice: text ? { id: (s.notice?.id ?? 0) + 1, text } : null })),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   setHostRestartPrompt: (prompt) => set({ hostRestartPrompt: prompt }),
+  setRecipeDialog: (dialog) => set({ recipeDialog: dialog }),
   closeAllOverlays: () =>
     set({
       commandPaletteOpen: false,
@@ -178,5 +185,6 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       reviewWorkspaceId: null,
       quickReplySurfaceId: null,
       findTerminalSurfaceId: null,
+      recipeDialog: null,
     }),
 }));
