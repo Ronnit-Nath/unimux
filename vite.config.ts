@@ -25,5 +25,7 @@ export default defineConfig({
     // Integration tests spawn git, PTYs and the CLI; on Windows, with every file running in
     // parallel, a few of them take longer than vitest's default 5 s.
     testTimeout: 20000,
+    // Runs on its own afterwards (vitest.race.config.ts): under parallel load it hits ROADMAP F.
+    exclude: ['**/node_modules/**', '**/dist/**', '**/dist-electron/**', 'tests/conptyResizeRace.test.ts'],
   },
 });

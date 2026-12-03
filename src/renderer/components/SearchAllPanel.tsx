@@ -45,7 +45,12 @@ const SearchAll: React.FC = () => {
           setError(null);
           setSelected(0);
         })
-        .catch((err) => live && setError(ipcErrorMessage(err)));
+        .catch((err) => {
+          if (!live) return;
+          // Nothing from an older search stays pickable.
+          setResults([]);
+          setError(ipcErrorMessage(err));
+        });
     }, 200);
     return () => {
       live = false;
@@ -56,16 +61,23 @@ const SearchAll: React.FC = () => {
   const flat: Array<{ pane: PaneResult; match: LineMatch }> = results.flatMap((pane) => pane.matches.map((match) => ({ pane, match })));
   const total = results.reduce((n, r) => n + r.total, 0);
 
+  /**
+   * Uses only the result's own data (its line from the bottom and matched text), never the
+   * current query, which may have changed since these results came.
+   */
   const jump = (hit: { pane: PaneResult; match: LineMatch }) => {
     setOpen(false);
-    const opts = { caseSensitive, regex };
-    void window.unimux.selectSurface(hit.pane.surfaceId).then(() => {
-      // Once the pane is shown (its workspace may have been hidden), scroll to the match.
-      setTimeout(() => {
-        terminalRegistry.revealMatch(hit.pane.surfaceId, query, opts, hit.match.fromEnd);
-        terminalRegistry.focus(hit.pane.surfaceId);
-      }, 60);
-    });
+    const sid = hit.pane.surfaceId;
+    const title = paneTitle(hit.pane);
+    void (async () => {
+      await window.unimux.selectSurface(sid);
+      // A tab never shown before mounts now: wait for its output to be replayed.
+      await terminalRegistry.whenReady(sid, 4000);
+      if (!terminalRegistry.revealMatch(sid, hit.match)) {
+        useMuxStore.getState().showNotice(`That line isn't in ${title}'s scrollback any more`);
+      }
+      terminalRegistry.focus(sid);
+    })();
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

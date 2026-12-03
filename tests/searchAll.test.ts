@@ -89,27 +89,41 @@ describe('E5: every pane in every workspace', () => {
   });
 });
 
-// Jumping: the renderer's own xterm search, going back from the bottom.
-const findPrevious = vi.fn(() => true);
+// Jumping: the renderer finds the host's line in its own buffer by its place from the bottom
+// and its exact text, then selects the match. xterm's search isn't used (its regex rules and
+// wrap-around differ from the host's).
+let rows: string[] = [];
+const select = vi.fn();
+const scrollToLine = vi.fn();
 class FakeTerminal {
   options: Record<string, unknown> = {};
   unicode = { activeVersion: '' };
-  scrollToBottom = vi.fn();
+  rows = 5;
+  cols = 40;
+  select = select;
+  scrollToLine = scrollToLine;
   clearSelection = vi.fn();
+  write = (_d: string, cb?: () => void) => cb?.();
+  get buffer() {
+    return {
+      active: {
+        length: rows.length,
+        baseY: Math.max(0, rows.length - 5),
+        cursorY: Math.min(rows.length, 5) - 1,
+        getLine: (y: number) =>
+          rows[y] === undefined ? undefined : { isWrapped: false, translateToString: () => rows[y] },
+      },
+    };
+  }
   loadAddon() {}
   attachCustomKeyEventHandler() {}
   onSelectionChange() {}
   onData() {}
 }
-class FakeSearch {
-  findPrevious = findPrevious;
-  findNext = vi.fn();
-  clearDecorations = vi.fn();
-}
 class FakeAddon {}
 vi.mock('@xterm/xterm', () => ({ Terminal: FakeTerminal }));
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: FakeAddon }));
-vi.mock('@xterm/addon-search', () => ({ SearchAddon: FakeSearch }));
+vi.mock('@xterm/addon-search', () => ({ SearchAddon: FakeAddon }));
 vi.mock('@xterm/addon-unicode11', () => ({ Unicode11Addon: FakeAddon }));
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: FakeAddon }));
 vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: FakeAddon }));
@@ -117,16 +131,41 @@ vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: FakeAddon }));
 describe('E5: Enter jumps to the line', () => {
   let registry: typeof import('../src/renderer/services/terminalRegistry').terminalRegistry;
   beforeAll(async () => {
-    vi.stubGlobal('window', { unimux: { onPtyData: vi.fn(), onPtyExit: vi.fn(), onPtyReset: vi.fn() } });
+    vi.stubGlobal('window', {
+      unimux: { onPtyData: vi.fn(), onPtyExit: vi.fn(), onPtyReset: vi.fn(), ptyAttach: vi.fn(async () => ({ replay: '', seq: 0, exited: false })) },
+    });
     vi.stubGlobal('document', { createElement: () => ({ className: '', remove() {} }) });
     ({ terminalRegistry: registry } = await import('../src/renderer/services/terminalRegistry'));
+    registry.getOrCreate({ id: 's1', type: 'terminal', title: 't', cwd: '', createdAt: 0 }, {} as AppSettings, { terminal: {} } as ThemePalette);
   });
 
-  it('starts at the bottom and goes back to the match with the same count from the bottom', () => {
-    registry.getOrCreate({ id: 's1', type: 'terminal', title: 't', cwd: '', createdAt: 0 }, {} as AppSettings, { terminal: {} } as ThemePalette);
-    expect(registry.revealMatch('s1', 'error', { caseSensitive: false, regex: false }, 2)).toBe(true);
-    expect(findPrevious).toHaveBeenCalledTimes(3);
-    expect(findPrevious).toHaveBeenLastCalledWith('error', expect.objectContaining({ caseSensitive: false, regex: false }));
-    expect(registry.revealMatch('missing', 'error', {}, 0)).toBe(false);
+  const target = { lineFromEnd: 3, col: 6, matchText: 'error', lineText: 'build error one' };
+
+  it('selects the match on the line with the same place from the bottom', () => {
+    rows = ['$ build', 'build error one', 'filler', 'error two', '$'];
+    select.mockClear();
+    expect(registry.revealMatch('s1', target)).toBe(true);
+    expect(select).toHaveBeenCalledWith(6, 1, 5);
+    expect(scrollToLine).toHaveBeenCalled();
+  });
+
+  it('still finds it after new output pushed it up', () => {
+    rows = ['$ build', 'build error one', 'filler', 'error two', '$ npm test', 'ok', '$'];
+    select.mockClear();
+    expect(registry.revealMatch('s1', target)).toBe(true);
+    expect(select).toHaveBeenCalledWith(6, 1, 5);
+  });
+
+  it('says no when the line is gone (Clear Scrollback, a shorter scrollback), instead of picking another match', () => {
+    rows = ['error two', '$'];
+    select.mockClear();
+    expect(registry.revealMatch('s1', target)).toBe(false);
+    expect(select).not.toHaveBeenCalled();
+    expect(registry.revealMatch('missing', target)).toBe(false);
+  });
+
+  it('waits until a terminal has attached and replayed before a jump', async () => {
+    expect(await registry.whenReady('s1', 500)).toBe(true);
+    expect(await registry.whenReady('never-mounted', 100)).toBe(false);
   });
 });

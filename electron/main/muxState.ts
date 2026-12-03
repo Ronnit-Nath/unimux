@@ -580,8 +580,11 @@ export class MuxStateManager extends EventEmitter {
     if (!pane) return false;
     const nextRoot = setActiveSurfaceInPane(ws.root, pane.id, surfaceId);
     this.activeWorkspaceId = ws.id;
+    // A pane hidden behind another zoomed pane can't be shown: the zoom ends (E5 jumps, the
+    // fleet view, Jump to Waiting).
+    const zoomedPaneId = ws.zoomedPaneId && ws.zoomedPaneId !== pane.id ? null : ws.zoomedPaneId;
     this.workspaces = this.workspaces.map((w) =>
-      w.id === ws.id ? { ...w, root: nextRoot, focusedPaneId: pane.id } : w,
+      w.id === ws.id ? { ...w, root: nextRoot, focusedPaneId: pane.id, zoomedPaneId } : w,
     );
     this.clearSurfaceUnread(surfaceId);
     this.emitChanged();

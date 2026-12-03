@@ -5,8 +5,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { DEFAULT_SETTINGS } from '../src/shared/themes';
 import type { MuxStateSnapshot, Workspace } from '../src/shared/types';
 
-const { reveal, focus } = vi.hoisted(() => ({ reveal: vi.fn((..._args: unknown[]) => true), focus: vi.fn() }));
-vi.mock('../src/renderer/services/terminalRegistry', () => ({ terminalRegistry: { revealMatch: reveal, focus } }));
+const { reveal, focus, whenReady } = vi.hoisted(() => ({
+  reveal: vi.fn((..._args: unknown[]) => true),
+  focus: vi.fn(),
+  whenReady: vi.fn(async (..._args: unknown[]) => true),
+}));
+vi.mock('../src/renderer/services/terminalRegistry', () => ({ terminalRegistry: { revealMatch: reveal, focus, whenReady } }));
 
 import { SearchAllPanel } from '../src/renderer/components/SearchAllPanel';
 import { useMuxStore } from '../src/renderer/store/useMuxStore';
@@ -16,11 +20,11 @@ const api = {
     {
       workspaceId: 'w1', paneId: 'p1', surfaceId: 'a', total: 2,
       matches: [
-        { line: 9, col: 0, length: 5, fromEnd: 0, text: 'error again', excerptCol: 0 },
-        { line: 3, col: 7, length: 5, fromEnd: 1, text: 'build: error TS2322', excerptCol: 7 },
+        { line: 9, col: 0, length: 5, fromEnd: 0, lineFromEnd: 0, matchText: 'error', lineText: 'error again', text: 'error again', excerptCol: 0 },
+        { line: 3, col: 7, length: 5, fromEnd: 1, lineFromEnd: 6, matchText: 'error', lineText: 'build: error TS2322', text: 'build: error TS2322', excerptCol: 7 },
       ],
     },
-    { workspaceId: 'w2', paneId: 'p2', surfaceId: 'c', total: 1, matches: [{ line: 0, col: 0, length: 5, fromEnd: 0, text: 'Error: boom', excerptCol: 0 }] },
+    { workspaceId: 'w2', paneId: 'p2', surfaceId: 'c', total: 1, matches: [{ line: 0, col: 0, length: 5, fromEnd: 0, lineFromEnd: 1, matchText: 'Error', lineText: 'Error: boom', text: 'Error: boom', excerptCol: 0 }] },
   ]),
   selectSurface: vi.fn(async () => {}),
 };
@@ -114,8 +118,62 @@ describe('E5: search all panes', () => {
     await key('Enter');
     await wait(100);
     expect(api.selectSurface).toHaveBeenCalledWith('a');
-    expect(reveal).toHaveBeenCalledWith('a', 'error', { caseSensitive: false, regex: false }, 1);
+    // After the pane has attached and replayed its output.
+    expect(whenReady).toHaveBeenCalledWith('a', expect.any(Number));
+    expect(reveal).toHaveBeenCalledWith('a', expect.objectContaining({ lineFromEnd: 6, col: 7, matchText: 'error', lineText: 'build: error TS2322' }));
     expect(useMuxStore.getState().searchAllOpen).toBe(false);
+  });
+
+  it("the jump uses the shown results' own match, even when the query changed since", async () => {
+    act(() => useMuxStore.getState().setSearchAllOpen(true));
+    await render();
+    typeQuery('error');
+    await wait(300);
+    typeQuery('errorx'); // not searched yet
+    await key('Enter');
+    await wait(100);
+    expect(reveal).toHaveBeenCalledWith('a', expect.objectContaining({ matchText: 'error', lineFromEnd: 0 }));
+  });
+
+  it('a failed search clears the results, so nothing stale can be picked', async () => {
+    act(() => useMuxStore.getState().setSearchAllOpen(true));
+    await render();
+    typeQuery('error');
+    await wait(300);
+    api.searchAll.mockRejectedValueOnce(new Error("Error invoking remote method 'search:all': Error: Invalid regular expression: /foo(/: Unterminated group"));
+    typeQuery('foo(');
+    await wait(300);
+    expect(document.querySelectorAll('[data-search-hit]')).toHaveLength(0);
+    expect($('[data-search-summary]')!.textContent).toContain('Invalid regular expression');
+    await key('Enter');
+    await wait(100);
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it("says so when the line isn't in the pane's scrollback any more", async () => {
+    reveal.mockReturnValueOnce(false);
+    act(() => useMuxStore.getState().setSearchAllOpen(true));
+    await render();
+    typeQuery('error');
+    await wait(300);
+    await key('Enter');
+    await wait(100);
+    expect(useMuxStore.getState().notice?.text).toMatch(/isn't in .* scrollback/);
+  });
+
+  it('other dialogs close it (no stacked modals)', () => {
+    for (const open of [
+      () => useMuxStore.getState().setFleetOpen(true),
+      () => useMuxStore.getState().setCommandPaletteOpen(true),
+      () => useMuxStore.getState().setNotificationsOpen(true),
+      () => useMuxStore.getState().setSettingsOpen(true),
+      () => useMuxStore.getState().setShortcutsOpen(true),
+      () => useMuxStore.getState().setNewAgentOpen(true),
+    ]) {
+      act(() => useMuxStore.getState().setSearchAllOpen(true));
+      act(open);
+      expect(useMuxStore.getState().searchAllOpen).toBe(false);
+    }
   });
 
   it('case and regex toggles are passed on', async () => {

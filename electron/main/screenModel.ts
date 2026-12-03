@@ -1,6 +1,7 @@
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal } from '@xterm/headless';
 import type { WindowsPty } from '../../src/shared/windowsPty';
+import { lastContentRow, logicalLines, trimTrailingEmpty } from '../../src/shared/bufferText';
 
 /**
  * An accurate model of one terminal's screen and scrollback, kept in main with
@@ -81,24 +82,13 @@ export class ScreenModel {
   async readScreen(lines: number): Promise<string> {
     await this.flush();
     const buf = this.term.buffer.active;
-    let last = buf.baseY + buf.cursorY;
-    for (let y = buf.length - 1; y > last; y--) {
-      if (buf.getLine(y)?.translateToString(true)) {
-        last = y;
-        break;
-      }
-    }
-    const logical: string[] = [];
-    for (let y = 0; y <= last; y++) {
-      const line = buf.getLine(y);
-      if (!line) continue;
-      const text = line.translateToString(true);
-      if (line.isWrapped && logical.length > 0) logical[logical.length - 1] += text;
-      else logical.push(text);
-    }
-    while (logical.length > 1 && logical[logical.length - 1] === '') logical.pop();
+    // The same logical lines the renderer's xterm builds: E5 finds a match by them.
+    const logical = trimTrailingEmpty(logicalLines(buf, lastContentRow(buf, buf.baseY + buf.cursorY)));
     const count = Math.max(1, Math.floor(lines));
-    return logical.slice(-count).join('\n');
+    return logical
+      .slice(-count)
+      .map((l) => l.text)
+      .join('\n');
   }
 
   /**

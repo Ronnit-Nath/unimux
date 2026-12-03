@@ -3,6 +3,7 @@ import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { findFileLinks, type FileLink } from '@shared/fileLinks';
+import { lastContentRow, logicalLines, trimTrailingEmpty } from '@shared/bufferText';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/shortcuts';
@@ -10,6 +11,10 @@ import { terminalFontFamily } from '@shared/typography';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 import type { WindowsPty } from '@shared/windowsPty';
 import { useMuxStore } from '../store/useMuxStore';
+
+/** E5: how far from the expected line a jump looks (new output pushes lines up; the window may lag a little). */
+const REVEAL_SEARCH_UP = 500;
+const REVEAL_SEARCH_DOWN = 3;
 
 interface TerminalEntry {
   surfaceId: string;
@@ -393,19 +398,53 @@ class TerminalRegistry {
   }
 
   /**
-   * E5: show a search-everywhere match: from the bottom of the buffer, go back to the match with
-   * the same place counted from the bottom as the host's (`fromEnd`). False when not found.
+   * E5: resolves once the surface's terminal is mounted, attached to its PTY and has parsed its
+   * replay, so a jump right after selecting a tab never looks at an empty or partial buffer.
+   * False after `timeoutMs`.
    */
-  revealMatch(surfaceId: string, query: string, opts: { caseSensitive?: boolean; regex?: boolean }, fromEnd: number): boolean {
+  async whenReady(surfaceId: string, timeoutMs = 4000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const entry = this.entries.get(surfaceId);
+      if (entry && entry.attach === 'done' && !entry.replaying) {
+        await new Promise<void>((resolve) => entry.terminal.write('', resolve));
+        return true;
+      }
+      if (Date.now() >= deadline) return false;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+
+  /**
+   * E5: select a search-everywhere match. The host gives the match's line counted from the
+   * bottom and its exact text; the same logical lines are built here (bufferText.ts). New output
+   * since the search pushes the line up, so lines above are tried first. False (nothing
+   * selected) when no nearby line has that text: Clear Scrollback, or a shorter scrollback.
+   */
+  revealMatch(surfaceId: string, match: { lineFromEnd: number; col: number; matchText: string; lineText: string }): boolean {
     const entry = this.entries.get(surfaceId);
     if (!entry) return false;
-    entry.terminal.clearSelection();
-    entry.terminal.scrollToBottom();
-    const options = { caseSensitive: opts.caseSensitive ?? false, regex: opts.regex ?? false };
-    for (let i = 0; i <= fromEnd; i++) {
-      if (!entry.searchAddon.findPrevious(query, options)) return false;
+    const term = entry.terminal;
+    const buf = term.buffer.active;
+    const lines = trimTrailingEmpty(logicalLines(buf, lastContentRow(buf, buf.baseY + buf.cursorY)));
+    const expected = lines.length - 1 - match.lineFromEnd;
+    const candidates = [expected];
+    for (let d = 1; d <= REVEAL_SEARCH_UP; d++) {
+      candidates.push(expected - d);
+      if (d <= REVEAL_SEARCH_DOWN) candidates.push(expected + d);
     }
-    return true;
+    for (const i of candidates) {
+      const line = lines[i];
+      if (!line || !line.text.startsWith(match.lineText)) continue;
+      if (line.text.slice(match.col, match.col + match.matchText.length) !== match.matchText) continue;
+      // The row the match starts on, and its column there.
+      const row = [...line.rows].reverse().find((r) => r.start <= match.col) ?? line.rows[0];
+      term.clearSelection();
+      term.scrollToLine(Math.max(0, row.y - Math.floor(term.rows / 3)));
+      term.select(match.col - row.start, row.y, match.matchText.length);
+      return true;
+    }
+    return false;
   }
 
   clearSearch(surfaceId: string): void {

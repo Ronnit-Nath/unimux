@@ -88,6 +88,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       shortcutsOpen: false,
       newAgentOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
     }),
   setNotificationsOpen: (open) =>
     set({
@@ -97,6 +98,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       shortcutsOpen: false,
       newAgentOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
     }),
   setSettingsOpen: (open) =>
     set({
@@ -106,6 +108,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       shortcutsOpen: false,
       newAgentOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
     }),
   setShortcutsOpen: (open) =>
     set({
@@ -115,6 +118,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       settingsOpen: false,
       newAgentOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
     }),
   setNewAgentOpen: (open) =>
     set({
@@ -124,6 +128,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       settingsOpen: false,
       shortcutsOpen: false,
       fleetOpen: false,
+      searchAllOpen: false,
     }),
   setFleetOpen: (open) =>
     set({
@@ -133,6 +138,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       settingsOpen: false,
       shortcutsOpen: false,
       newAgentOpen: false,
+      searchAllOpen: false,
     }),
   setSearchAllOpen: (open) =>
     set({
