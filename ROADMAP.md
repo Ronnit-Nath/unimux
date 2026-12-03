@@ -244,7 +244,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - "Open recipe" sets all of it up; "Save current as recipe" writes one.
   - Validate against a JSON schema and show errors clearly.
 
-- [ ] **E4. Dev server awareness**
+- [x] **E4. Dev server awareness**
   - Already exists: `:port` chips on the sidebar card that open a browser split.
   - Offer once per port to open it in a browser split.
   - Optional: reload the browser pane when the server restarts.

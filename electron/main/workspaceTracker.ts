@@ -509,9 +509,11 @@ export async function collectWorkspaceMetadata(
       procEntries,
     );
     const portSet = new Set<number>();
+    const portPids: Record<number, number> = {};
     for (const lp of listeningPorts) {
       if (pids.has(lp.pid)) {
         portSet.add(lp.port);
+        portPids[lp.port] ??= lp.pid;
       }
     }
     const foreground: Record<string, string> = {};
@@ -525,6 +527,7 @@ export async function collectWorkspaceMetadata(
     result[ws.id] = {
       git: gitByCwd.get(gitKey(ws)),
       ports: Array.from(portSet).sort((a, b) => a - b),
+      ...(portSet.size > 0 ? { portPids } : {}),
       activeProcess: leafName,
       ...(Object.keys(foreground).length > 0 ? { foreground } : {}),
       ...(Object.keys(agents).length > 0 ? { agents } : {}),

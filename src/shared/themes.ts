@@ -402,6 +402,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultFolder: '',
   explorerContextMenu: false,
   editorCommand: 'code',
+  offerDevServers: true,
+  reloadBrowserOnServerRestart: true,
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

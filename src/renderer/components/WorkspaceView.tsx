@@ -3,6 +3,7 @@ import { collectPanes, findPane } from '@shared/splitTree';
 import type { LayoutNode, SplitNode, Workspace } from '@shared/types';
 import { PaneView } from './PaneView';
 import { PanelErrorBoundary } from './PanelErrorBoundary';
+import { PortOfferBar } from './PortOfferBar';
 
 const PANE_ERROR_STYLE: React.CSSProperties = { flex: 1, width: '100%', height: '100%' };
 
@@ -47,6 +48,7 @@ export const WorkspaceView: React.FC<Props> = ({ workspace, isActiveWorkspace })
           totalPanes={totalPanes}
         />
       )}
+      <PortOfferBar workspaceId={workspace.id} ports={workspace.portOffers ?? []} />
     </div>
   );
 };

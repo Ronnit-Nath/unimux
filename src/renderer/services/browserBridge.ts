@@ -1,5 +1,6 @@
 import type { BrowserBridgeRequest } from '@shared/types';
 import type { WebviewElement } from '@renderer/types';
+import { isLocalUrlOnPort } from '@shared/devServers';
 
 class BrowserBridgeService {
   private webviews = new Map<string, WebviewElement>();
@@ -8,6 +9,19 @@ class BrowserBridgeService {
     window.unimux.onBrowserBridgeRequest((req) => {
       void this.handleRequest(req);
     });
+    // E4: a dev server restarted: its pages reload.
+    window.unimux.onBrowserReload?.((port) => this.reloadPort(port));
+  }
+
+  /** E4: reloads every mounted browser pane showing this machine on `port`. */
+  reloadPort(port: number): void {
+    for (const el of this.webviews.values()) {
+      try {
+        if (isLocalUrlOnPort(el.getURL(), port)) el.reload();
+      } catch {
+        // a webview that isn't attached yet has no URL
+      }
+    }
   }
 
   register(surfaceId: string, el: WebviewElement): void {

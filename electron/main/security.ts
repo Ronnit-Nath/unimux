@@ -274,6 +274,8 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'recipe:read': [req(str(4096))],
   'recipe:open': [req(str(4096))],
   'recipe:save': [id, req(bool)],
+  'ports:open-offer': [id, req(int(1, 65535))],
+  'ports:dismiss-offer': [id, req(int(1, 65535))],
   'folders:add-to-workspace': [req(str(4096))],
   'folders:pin-recent': [req(str(4096)), req(bool)],
   'folders:remove-recent': [req(str(4096))],

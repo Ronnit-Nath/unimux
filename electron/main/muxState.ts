@@ -45,6 +45,7 @@ import type {
 import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
 import { resolveShellProfile } from './shellProfiles';
 import { windowsPtyFor } from '../../src/shared/windowsPty';
+import { devServerUrl, isLocalUrlOnPort } from '../../src/shared/devServers';
 import { sameRepo, workspaceRepoRoot } from '../../src/shared/worktrees';
 import {
   addRecentFolder,
@@ -376,6 +377,44 @@ export class MuxStateManager extends EventEmitter {
     this.activeWorkspaceId = workspace.id;
     this.emitChanged();
     return { workspace, surfaceIds };
+  }
+
+  /**
+   * E4: offer a dev server port once per workspace (not when a browser pane there already
+   * shows it). Returns whether an offer was added.
+   */
+  offerPort(workspaceId: string, port: number): boolean {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    if (!ws || ws.offeredPorts?.includes(port)) return false;
+    const shown = collectSurfaceIds(ws.root).some((id) => {
+      const s = this.surfaces[id];
+      return s?.type === 'browser' && isLocalUrlOnPort(s.url, port);
+    });
+    this.replaceWorkspace({
+      ...ws,
+      offeredPorts: [...(ws.offeredPorts ?? []), port].slice(-200),
+      portOffers: shown ? (ws.portOffers ?? []) : [...(ws.portOffers ?? []), port],
+    });
+    return !shown;
+  }
+
+  dismissPortOffer(workspaceId: string, port: number): void {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    if (!ws?.portOffers?.includes(port)) return;
+    this.replaceWorkspace({ ...ws, portOffers: ws.portOffers.filter((p) => p !== port) });
+  }
+
+  /** E4: the offer's "Open": a browser split on the right of the focused pane, at localhost:port. */
+  openPortOffer(workspaceId: string, port: number): void {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    if (!ws) throw new Error('Workspace not found');
+    this.dismissPortOffer(workspaceId, port);
+    this.splitWorkspacePane({ workspaceId, orientation: 'right', surfaceType: 'browser', url: devServerUrl(port) });
+  }
+
+  private replaceWorkspace(next: Workspace): void {
+    this.workspaces = this.workspaces.map((w) => (w.id === next.id ? next : w));
+    this.emitChanged();
   }
 
   getShellProfiles(): ShellProfile[] {

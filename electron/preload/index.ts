@@ -119,6 +119,11 @@ export interface UnimuxApi {
   openRecipe: (folder: string) => Promise<{ workspaceId: string }>;
   /** E3: writes the workspace as unimux.json in its folder; resolves to the file. */
   saveRecipe: (workspaceId: string, overwrite: boolean) => Promise<string>;
+  /** E4: the dev server offer: a browser split at localhost:port, or never mind. */
+  openPortOffer: (workspaceId: string, port: number) => Promise<void>;
+  dismissPortOffer: (workspaceId: string, port: number) => Promise<void>;
+  /** E4: a dev server on this port restarted (browser panes on it reload). */
+  onBrowserReload: (cb: (port: number) => void) => () => void;
   /** A shell in that folder, split right of the focused pane. */
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
@@ -291,6 +296,13 @@ const api: UnimuxApi = {
   readRecipe: (folder) => ipcRenderer.invoke('recipe:read', folder),
   openRecipe: (folder) => ipcRenderer.invoke('recipe:open', folder),
   saveRecipe: (workspaceId, overwrite) => ipcRenderer.invoke('recipe:save', workspaceId, overwrite),
+  openPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:open-offer', workspaceId, port),
+  dismissPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:dismiss-offer', workspaceId, port),
+  onBrowserReload: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, port: number) => cb(port);
+    ipcRenderer.on('browser:reload', handler);
+    return () => ipcRenderer.removeListener('browser:reload', handler);
+  },
   panePrompt: (surfaceId) => ipcRenderer.invoke('pane:prompt', surfaceId),
   searchAll: (query, opts) => ipcRenderer.invoke('search:all', query, opts),
   onQuickReply: (cb) => {

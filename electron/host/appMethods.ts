@@ -133,6 +133,10 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'recipe:open': (_c, folder: string) => openRecipe(recipeDeps(), folder),
     'recipe:save': (_c, workspaceId: string, overwrite: boolean) => saveRecipe(recipeDeps(), workspaceId, overwrite),
 
+    // E4: the dev server offer's Open / Dismiss.
+    'ports:open-offer': (_c, workspaceId: string, port: number) => void mux.openPortOffer(workspaceId, port),
+    'ports:dismiss-offer': (_c, workspaceId: string, port: number) => void mux.dismissPortOffer(workspaceId, port),
+
     // E14: Open Folder / Open Recent / Add Folder to Workspace (the host checks the folder exists).
     'folders:open': (_c, folder: string) => mux.openFolder(folder),
     'folders:add-to-workspace': (_c, folder: string) => mux.addFolderToWorkspace(folder),

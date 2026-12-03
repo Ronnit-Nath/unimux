@@ -145,6 +145,8 @@ export interface GitStatusInfo {
 export interface WorkspaceMetadata {
   git?: GitStatusInfo;
   ports: number[];
+  /** E4: the process holding each port (a new one on the same port is a restart). */
+  portPids?: Record<number, number>;
   activeProcess?: string;
   /** Known agent program in front per terminal surface (B1), from the same process snapshot. */
   agents?: Record<string, string>;
@@ -187,6 +189,10 @@ export interface Workspace {
   folder?: string;
   /** D1: set when the workspace was created for a git worktree. */
   worktree?: WorktreeInfo;
+  /** E4: dev server ports the window offers to open in a browser split (until opened or dismissed). */
+  portOffers?: number[];
+  /** E4: every port ever offered here, so each is offered only once. Saved. */
+  offeredPorts?: number[];
   statuses: Record<string, StatusPill>;
   progress: ProgressState | null;
   logs: LogEntry[];
@@ -263,6 +269,10 @@ export interface AppSettings {
   explorerContextMenu: boolean;
   /** E13/E6: the editor for files ("code", "cursor", a full path, or a template with {file} {line} {col}). */
   editorCommand: string;
+  /** E4: offer once to open a new dev server port in a browser split. */
+  offerDevServers: boolean;
+  /** E4: reload browser panes on a port when its server restarts. */
+  reloadBrowserOnServerRestart: boolean;
 }
 
 /** An error the renderer reports to main.log (a panel's error boundary, or an uncaught error). */

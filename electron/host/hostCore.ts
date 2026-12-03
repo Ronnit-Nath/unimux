@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { PortWatcher } from '../../src/shared/devServers';
+import { handlePortEvents } from '../main/devServers';
 import type { HostBuild } from '../main/hostBuild';
 import type net from 'node:net';
 import path from 'node:path';
@@ -71,6 +73,8 @@ export class HostCore extends EventEmitter {
   readonly paneStates: PaneStateTracker;
   readonly server: ControlServer;
   readonly startedAt = Date.now();
+  /** E4: turns the metadata poll's ports into opened / restarted / closed events. */
+  private readonly portWatcher = new PortWatcher();
   private readonly controlFilePath: string;
   private readonly methods: ReturnType<typeof createAppMethods>;
   private readonly processSnapshotter = new ProcessSnapshotter();
@@ -463,6 +467,12 @@ export class HostCore extends EventEmitter {
         const metadata = await collectWorkspaceMetadata(workspaces, processes, agentDetectionNames(this.mux.getSettings().agents));
         if (this.state !== 'running') return;
         this.mux.setMetadata(metadata);
+        // E4: new and restarted dev servers.
+        const portEvents = this.portWatcher.update(metadata, Date.now());
+        if (portEvents.length) {
+          handlePortEvents({ mux: this.mux, broadcast: (event, data) => this.hub.broadcast(event, data) }, portEvents);
+          this.emit('ports', portEvents);
+        }
         for (const ws of workspaces) {
           for (const s of ws.surfaces) this.paneStates.foreground(s.surfaceId, metadata[ws.id]?.agents?.[s.surfaceId]);
         }

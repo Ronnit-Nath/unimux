@@ -45,6 +45,8 @@ export function hostEventToRenderer(event: string, data: unknown): [string, ...u
       return ['pty:exit', d.surfaceId, d.exitCode];
     case 'pty.reset':
       return ['pty:reset', d.surfaceId];
+    case 'browser.reload':
+      return ['browser:reload', d.port];
     case 'fs.changed':
       return ['fs:changed', d.root, d.dirs, d.git];
     default:

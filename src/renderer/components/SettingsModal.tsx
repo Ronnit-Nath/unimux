@@ -293,6 +293,16 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => update({ alertFlashFrame: v })}
               />
               <ToggleRow
+                label="Offer to open new dev servers in a browser split"
+                checked={settings.offerDevServers}
+                onChange={(v) => update({ offerDevServers: v })}
+              />
+              <ToggleRow
+                label="Reload browser panes when their dev server restarts"
+                checked={settings.reloadBrowserOnServerRestart}
+                onChange={(v) => update({ reloadBrowserOnServerRestart: v })}
+              />
+              <ToggleRow
                 label="Play a sound (window in background)"
                 checked={settings.alertSound}
                 onChange={(v) => update({ alertSound: v })}
