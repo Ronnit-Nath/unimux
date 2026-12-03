@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { FileEntry } from '../../src/shared/fileTree';
 import type { RecipeReadResult } from '../../src/shared/recipe';
+import type { ActivityEntry } from '../../src/shared/activity';
 import type { FileDiff } from '../../src/shared/diff';
 import type { LineMatch, SearchOptions } from '../../src/shared/searchAll';
 import type {
@@ -124,6 +125,10 @@ export interface UnimuxApi {
   dismissPortOffer: (workspaceId: string, port: number) => Promise<void>;
   /** E4: a dev server on this port restarted (browser panes on it reload). */
   onBrowserReload: (cb: (port: number) => void) => () => void;
+  /** E9: a pane's activity (state changes, notifications, exits), oldest first. */
+  activityGet: (surfaceId: string) => Promise<ActivityEntry[]>;
+  /** E9/E11: asks where to save `text` (a Save dialog, `defaultName` in Downloads); the path, or null when cancelled. */
+  saveText: (defaultName: string, text: string) => Promise<string | null>;
   /** A shell in that folder, split right of the focused pane. */
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
@@ -300,6 +305,8 @@ const api: UnimuxApi = {
   saveRecipe: (workspaceId, overwrite) => ipcRenderer.invoke('recipe:save', workspaceId, overwrite),
   openPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:open-offer', workspaceId, port),
   dismissPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:dismiss-offer', workspaceId, port),
+  activityGet: (surfaceId) => ipcRenderer.invoke('activity:get', surfaceId),
+  saveText: (defaultName, text) => ipcRenderer.invoke('sys:save-text', defaultName, text),
   onBrowserReload: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, port: number) => cb(port);
     ipcRenderer.on('browser:reload', handler);

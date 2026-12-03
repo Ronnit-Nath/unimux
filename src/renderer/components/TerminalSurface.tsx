@@ -255,6 +255,14 @@ export const TerminalSurfaceView: React.FC<Props> = ({
             }}
           />
           <ContextMenuItem
+            label="Activity Timeline"
+            title="State changes and notifications of the agent in this pane"
+            onClick={() => {
+              useMuxStore.getState().setActivitySurfaceId(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
             label="Clear Buffer"
             onClick={() => {
               terminalRegistry.clearTerminal(surface.id);

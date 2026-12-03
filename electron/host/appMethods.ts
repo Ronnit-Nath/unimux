@@ -133,6 +133,9 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'recipe:open': (_c, folder: string) => openRecipe(recipeDeps(), folder),
     'recipe:save': (_c, workspaceId: string, overwrite: boolean) => saveRecipe(recipeDeps(), workspaceId, overwrite),
 
+    // E9: a pane's activity timeline.
+    'activity:get': (_c, surfaceId: string) => core.activity.get(surfaceId),
+
     // E4: the dev server offer's Open / Dismiss.
     'ports:open-offer': (_c, workspaceId: string, port: number) => void mux.openPortOffer(workspaceId, port),
     'ports:dismiss-offer': (_c, workspaceId: string, port: number) => void mux.dismissPortOffer(workspaceId, port),

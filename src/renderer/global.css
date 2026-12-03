@@ -1230,3 +1230,30 @@ body,
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* E9: activity timeline */
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.activity-list li {
+  display: flex;
+  gap: 12px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid transparent;
+}
+.activity-list li:last-child { border-bottom: none; }
+.activity-list time { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); flex-shrink: 0; }
+.activity-text { min-width: 0; word-break: break-word; }
+.activity-list li[data-state="waiting"] { border-left-color: var(--warning); }
+.activity-list li[data-state="error"], .activity-list li[data-kind="exit"] { border-left-color: var(--danger); }
+.activity-list li[data-state="running"] { border-left-color: var(--success); }
+.activity-list li[data-kind="notification"] { border-left-color: var(--accent); }

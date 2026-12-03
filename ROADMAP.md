@@ -266,7 +266,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Send to the focused pane or to every selected agent.
   - Variables such as `{branch}` and `{cwd}`.
 
-- [ ] **E9. Activity timeline**
+- [x] **E9. Activity timeline**
   - Per agent: a list of state changes and notifications with times ("waiting 2m", "error: npm test failed").
   - Export as text.
 

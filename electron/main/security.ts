@@ -276,6 +276,9 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'recipe:save': [id, req(bool)],
   'ports:open-offer': [id, req(int(1, 65535))],
   'ports:dismiss-offer': [id, req(int(1, 65535))],
+  'activity:get': [id],
+  // E9/E11: a text file the user saves (activity export, scrollback export).
+  'sys:save-text': [req(str(255)), req(str(16 * 1024 * 1024))],
   'folders:add-to-workspace': [req(str(4096))],
   'folders:pin-recent': [req(str(4096)), req(bool)],
   'folders:remove-recent': [req(str(4096))],

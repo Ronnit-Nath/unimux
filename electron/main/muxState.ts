@@ -879,6 +879,8 @@ export class MuxStateManager extends EventEmitter {
     if (agent && !agent.exit) delete next.restoredAgent;
     this.surfaces[surfaceId] = next;
     this.emitChanged();
+    // E9: the activity timeline.
+    this.emit('agent', surfaceId, agent, existing.agent);
   }
 
   /** Allow (or stop allowing) a terminal pane's token to control other panes. */

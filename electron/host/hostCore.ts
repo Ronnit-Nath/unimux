@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { ActivityLog } from '../../src/shared/activity';
+import { wireActivity } from '../main/activityLog';
 import { PortWatcher } from '../../src/shared/devServers';
 import { handlePortEvents } from '../main/devServers';
 import type { HostBuild } from '../main/hostBuild';
@@ -75,6 +77,8 @@ export class HostCore extends EventEmitter {
   readonly startedAt = Date.now();
   /** E4: turns the metadata poll's ports into opened / restarted / closed events. */
   private readonly portWatcher = new PortWatcher();
+  /** E9: each pane's state changes, notifications and exits (in memory). */
+  readonly activity = new ActivityLog();
   private readonly controlFilePath: string;
   private readonly methods: ReturnType<typeof createAppMethods>;
   private readonly processSnapshotter = new ProcessSnapshotter();
@@ -174,6 +178,7 @@ export class HostCore extends EventEmitter {
     // Shells start once the pipe is up. Subscribed before the state forwarder, so every
     // terminal surface has its PTY by the time a client hears about it.
     this.unwire.push(wireSurfacesToPtys(this.mux, this.pty));
+    this.unwire.push(wireActivity(this.mux, this.activity));
     // B1 states -> surfaces, and B3 alerts on transitions.
     const attention = new AttentionMonitor({
       mux: this.mux,

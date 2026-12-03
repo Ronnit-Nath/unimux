@@ -67,5 +67,6 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'recipe:save',
   'ports:open-offer',
   'ports:dismiss-offer',
+  'activity:get',
   'client:focus',
 ];

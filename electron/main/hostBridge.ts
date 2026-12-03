@@ -26,6 +26,7 @@ export const ELECTRON_LOCAL_CHANNELS = [
   'sys:log-error',
   'host:status',
   'host:restart',
+  'sys:save-text',
 ] as const;
 
 /** Renderer channels forwarded to the host. `client:focus` is sent by Electron main itself. */

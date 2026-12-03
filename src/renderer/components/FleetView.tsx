@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { LayoutGrid } from 'lucide-react';
+import { History, LayoutGrid } from 'lucide-react';
 import { FLEET_FILTERS, fleetCounts, fleetEntries, gitBadges, type FleetEntry, type FleetFilter } from '@shared/fleet';
 import { formatDuration } from '@shared/paneStates';
 import { useMuxStore } from '@renderer/store/useMuxStore';
@@ -173,7 +173,22 @@ const FleetCard: React.FC<{
           <AgentDot color={def?.color} />
           <span className="agent-card-title">{surface.customTitle ?? surface.title}</span>
         </span>
-        <StateGlyph state={state} />
+        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Activity timeline"
+            title="Activity timeline"
+            onClick={(e) => {
+              e.stopPropagation();
+              useMuxStore.getState().setActivitySurfaceId(surface.id);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <History size={12} />
+          </button>
+          <StateGlyph state={state} />
+        </span>
       </div>
       <div className="agent-card-message" title={entry.message}>
         {entry.message ?? stateLabel(state)}

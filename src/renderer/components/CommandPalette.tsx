@@ -19,6 +19,7 @@ import {
   Settings,
   Terminal,
   RefreshCw,
+  History,
   TextCursorInput,
   Radio,
   FileJson,
@@ -193,6 +194,17 @@ export const CommandPalette: React.FC = () => {
           const ws = snapshot.workspaces.find((w) => w.id === snapshot.activeWorkspaceId);
           const pane = ws ? findPane(ws.root, ws.focusedPaneId) : null;
           startBroadcastChoice(pane?.activeSurfaceId);
+        },
+      },
+      {
+        id: 'activity-timeline',
+        label: 'Activity Timeline (focused pane)',
+        category: 'Pane',
+        icon: <History size={14} />,
+        run: () => {
+          const ws = snapshot.workspaces.find((w) => w.id === snapshot.activeWorkspaceId);
+          const pane = ws ? findPane(ws.root, ws.focusedPaneId) : null;
+          if (pane) useMuxStore.getState().setActivitySurfaceId(pane.activeSurfaceId);
         },
       },
       {

@@ -31,6 +31,8 @@ export interface UiOverlayState {
   recipeDialog: RecipeDialogState | null;
   /** E7: broadcast input: the panes (terminal surfaces) chosen, and whether typing goes to all of them. */
   broadcast: { phase: 'choosing' | 'on'; surfaceIds: string[] } | null;
+  /** E9: the pane whose activity timeline is open. */
+  activitySurfaceId: string | null;
 }
 
 export type RecipeDialogState = { mode: 'open'; folder: string } | { mode: 'replace'; workspaceId: string; message: string };
@@ -58,6 +60,7 @@ interface MuxStore extends UiOverlayState {
   closeAllOverlays: () => void;
   setHostRestartPrompt: (prompt: 'updated' | 'manual' | null) => void;
   setRecipeDialog: (dialog: RecipeDialogState | null) => void;
+  setActivitySurfaceId: (surfaceId: string | null) => void;
 }
 
 export const useMuxStore = create<MuxStore>((set, get) => ({
@@ -80,6 +83,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   hostRestartPrompt: null,
   recipeDialog: null,
   broadcast: null,
+  activitySurfaceId: null,
 
   setSnapshot: (incoming) => {
     // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
@@ -188,6 +192,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   setHostRestartPrompt: (prompt) => set({ hostRestartPrompt: prompt }),
   setRecipeDialog: (dialog) => set({ recipeDialog: dialog }),
+  setActivitySurfaceId: (surfaceId) => set({ activitySurfaceId: surfaceId }),
   closeAllOverlays: () =>
     set({
       commandPaletteOpen: false,
@@ -203,5 +208,6 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       quickReplySurfaceId: null,
       findTerminalSurfaceId: null,
       recipeDialog: null,
+      activitySurfaceId: null,
     }),
 }));

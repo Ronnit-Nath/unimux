@@ -48,6 +48,7 @@ import { normalizeSnapshot } from '../../src/shared/snapshotCompat';
 import { createFileLog, RendererErrorLog } from './fileLog';
 import { hostBuildMismatch } from './hostBuild';
 import { friendlyHostError } from './hostErrors';
+import { defaultSavePath } from './saveText';
 import { renderTrayIconPng } from './trayIcon';
 
 /**
@@ -692,6 +693,18 @@ function registerIpcHandlers(): void {
     openInEditor(snapshot?.settings.editorCommand ?? 'code', { path: absPath, line, col });
   });
   ipcOn('sys:log-error', (report: RendererErrorReport) => rendererErrors.report(report));
+  // E9/E11: Export as text: the user picks the file (Downloads by default).
+  ipcHandle('sys:save-text', async (defaultName: string, text: string) => {
+    const options: Electron.SaveDialogOptions = {
+      title: 'Save as text',
+      defaultPath: defaultSavePath((name) => app.getPath(name), defaultName),
+      filters: [{ name: 'Text', extensions: ['txt'] }, { name: 'All files', extensions: ['*'] }],
+    };
+    const res = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+    if (res.canceled || !res.filePath) return null;
+    await fs.promises.writeFile(res.filePath, text, 'utf8');
+    return res.filePath;
+  });
   ipcOn('sys:webview-devtools', (wcId: number) => {
     const wc = webContents.fromId(wcId);
     // Only browser panes, never the app window itself.

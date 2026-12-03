@@ -20,6 +20,7 @@ import { PanelErrorBoundary } from './components/PanelErrorBoundary';
 import { HostUpdateDialog } from './components/HostUpdateDialog';
 import { RecipeDialog } from './components/RecipeDialog';
 import { BroadcastBanner } from './components/BroadcastBanner';
+import { ActivityPanel } from './components/ActivityPanel';
 import { stopBroadcast } from './services/broadcast';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
@@ -278,6 +279,7 @@ const Dialogs: React.FC = () => {
       noticeId: st.notice?.id,
       hostRestartPrompt: st.hostRestartPrompt,
       recipeDialog: st.recipeDialog,
+      activitySurfaceId: st.activitySurfaceId,
     })),
   );
   const st = useMuxStore.getState();
@@ -302,6 +304,7 @@ const Dialogs: React.FC = () => {
       {guard('Notice', s.noticeId, () => st.showNotice(null), <Notice />)}
       {guard('Restart background host', s.hostRestartPrompt, () => st.setHostRestartPrompt(null), <HostUpdateDialog />)}
       {guard('Recipe', s.recipeDialog, () => st.setRecipeDialog(null), <RecipeDialog />)}
+      {guard('Activity', s.activitySurfaceId, () => st.setActivitySurfaceId(null), <ActivityPanel />)}
     </>
   );
 };
