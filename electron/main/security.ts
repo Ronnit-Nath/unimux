@@ -227,6 +227,8 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
         surfaceType,
         url: opt(browserUrl),
         shellProfileId: opt(str(128)),
+        // E13: Open Terminal Here.
+        cwd: opt(str(4096)),
       }),
     ),
   ],
@@ -272,6 +274,15 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'folders:add-to-workspace': [req(str(4096))],
   'folders:pin-recent': [req(str(4096)), req(bool)],
   'folders:remove-recent': [req(str(4096))],
+  // E13: the host checks the folder is open and the path stays inside it.
+  'fs:list': [req(str(4096)), req(str(4096))],
+  'fs:create': [req(str(4096)), req(str(4096)), req(str(255)), req(oneOf('file', 'dir'))],
+  'fs:rename': [req(str(4096)), req(str(4096)), req(str(255))],
+  'fs:watch': [req((v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === 'string' && x.length <= 4096))],
+  'agents:start-here': [req(str(4096)), req(str(64))],
+  'sys:trash-item': [req(str(4096))],
+  'sys:reveal-path': [req(str(4096))],
+  'sys:open-in-editor': [req(str(4096)), opt(int(1, 10_000_000)), opt(int(1, 100_000))],
   // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
   'sys:pick-folder': [opt(str(4096)), opt(str(200))],
   'shortcuts:set-recording': [req(bool)],

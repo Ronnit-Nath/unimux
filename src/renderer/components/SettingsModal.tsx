@@ -340,6 +340,9 @@ export const SettingsModal: React.FC = () => {
                   </button>
                 </span>
               </Field>
+              <Field label="Editor for files (code, cursor, a full path, or a command with {file} {line} {col})">
+                <DefaultFolderInput value={settings.editorCommand} placeholder="code" name="editor-command" onCommit={(v) => update({ editorCommand: v || 'code' })} />
+              </Field>
               <ToggleRow
                 label={`"Open in Unimux" in File Explorer's right-click menu (this user only)`}
                 checked={settings.explorerContextMenu}
@@ -422,7 +425,12 @@ export const SettingsModal: React.FC = () => {
 };
 
 /** Saved on blur or Enter, so typing a path doesn't send a patch per key. */
-const DefaultFolderInput: React.FC<{ value: string; onCommit: (v: string) => void }> = ({ value, onCommit }) => {
+const DefaultFolderInput: React.FC<{ value: string; onCommit: (v: string) => void; placeholder?: string; name?: string }> = ({
+  value,
+  onCommit,
+  placeholder = 'D:\\code',
+  name = 'default-folder',
+}) => {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
@@ -431,9 +439,9 @@ const DefaultFolderInput: React.FC<{ value: string; onCommit: (v: string) => voi
   };
   return (
     <input
-      name="default-folder"
+      name={name}
       value={draft ?? value}
-      placeholder="D:\code"
+      placeholder={placeholder}
       spellCheck={false}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}

@@ -14,6 +14,7 @@ import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
 import { CloseFolderDialog } from './components/CloseFolderDialog';
 import { Notice } from './components/Notice';
 import { openFolderPicker } from './services/folderActions';
+import { toggleExplorer } from './services/explorerActions';
 import { requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
 import { useRestoreTerminalFocus } from './hooks/useRestoreTerminalFocus';
@@ -124,6 +125,8 @@ export const App: React.FC = () => {
         void window.unimux.splitPane({ orientation: 'down' });
       } else if (action === 'new-workspace') {
         void window.unimux.createWorkspace();
+      } else if (action === 'toggle-explorer') {
+        toggleExplorer();
       } else if (action === 'open-folder') {
         void openFolderPicker();
       } else if (action === 'new-agent-worktree') {

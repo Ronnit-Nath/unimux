@@ -178,6 +178,11 @@ export interface Workspace {
   zoomedPaneId: string | null;
   cwd: string;
   pinned?: boolean;
+  /**
+   * E13: the folder the workspace was created in. Stays put while `cwd` follows the focused
+   * shell; the file explorer shows it. Absent in sessions saved before E13 (cwd is used).
+   */
+  folder?: string;
   /** D1: set when the workspace was created for a git worktree. */
   worktree?: WorktreeInfo;
   statuses: Record<string, StatusPill>;
@@ -254,6 +259,8 @@ export interface AppSettings {
   defaultFolder: string;
   /** E14: "Open in Unimux" in File Explorer's right-click menu (per user, removed when off). */
   explorerContextMenu: boolean;
+  /** E13/E6: the editor for files ("code", "cursor", a full path, or a template with {file} {line} {col}). */
+  editorCommand: string;
 }
 
 export interface MuxStateSnapshot {

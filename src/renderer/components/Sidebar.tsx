@@ -19,6 +19,7 @@ import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { requestCloseWorkspace } from '@renderer/services/closeActions';
 import { groupWorkspacesByRepo } from '@shared/worktrees';
 import { AgentsSection, KeysSection } from './AgentsSection';
+import { ExplorerPanel } from './ExplorerPanel';
 
 function formatPathShort(p: string): string {
   if (!p) return '';
@@ -37,6 +38,8 @@ export const Sidebar: React.FC = () => {
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [resizingWidth, setResizingWidth] = useState<number | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const view = useMuxStore((s) => s.sidebarView);
+  const setView = useMuxStore((s) => s.setSidebarView);
 
   if (!snapshot || snapshot.settings.sidebarCollapsed) return null;
 
@@ -169,18 +172,23 @@ export const Sidebar: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              letterSpacing: '0.06em',
-              textTransform: 'uppercase',
-              color: 'var(--text-muted)',
-            }}
-          >
-            Workspaces
-          </span>
-          <span
+          {/* E13: Workspaces | Explorer */}
+          <div role="tablist" aria-label="Sidebar" className="sidebar-tabs">
+            <button type="button" role="tab" className="sidebar-tab" aria-selected={view === 'workspaces'} onClick={() => setView('workspaces')}>
+              Workspaces
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="sidebar-tab"
+              aria-selected={view === 'explorer'}
+              title={withHint('Explorer', 'toggle-explorer')}
+              onClick={() => setView('explorer')}
+            >
+              Explorer
+            </button>
+          </div>
+          {view === 'workspaces' && <span
             style={{
               fontSize: 10.5,
               padding: '0 6px',
@@ -190,10 +198,10 @@ export const Sidebar: React.FC = () => {
             }}
           >
             {snapshot.workspaces.length}
-          </span>
+          </span>}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, visibility: view === 'workspaces' ? 'visible' : 'hidden' }}>
           <button
             type="button"
             className="icon-btn"
@@ -302,8 +310,10 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
+      {view === 'explorer' && <ExplorerPanel />}
+
       {/* Jump to Unread Banner */}
-      {unreadWorkspaces.length > 0 && (
+      {view === 'workspaces' && unreadWorkspaces.length > 0 && (
         <button
           type="button"
           onClick={() => void window.unimux.jumpToLatestUnread()}
@@ -331,6 +341,7 @@ export const Sidebar: React.FC = () => {
       )}
 
       {/* Workspace List */}
+      {view === 'workspaces' && (
       <div
         style={{
           flex: 1,
@@ -358,8 +369,9 @@ export const Sidebar: React.FC = () => {
           ),
         )}
       </div>
+      )}
 
-      <KeysSection />
+      {view === 'workspaces' && <KeysSection />}
 
       {/* Footer Socket Indicator */}
       <div

@@ -401,6 +401,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agents: defaultAgents(),
   defaultFolder: '',
   explorerContextMenu: false,
+  editorCommand: 'code',
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

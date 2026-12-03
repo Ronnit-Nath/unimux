@@ -289,7 +289,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Full keyboard access to every panel and dialog.
   - Respect reduced motion.
 
-- [ ] **E13. File explorer (like VS Code)**
+- [x] **E13. File explorer (like VS Code)**
   - A collapsible Explorer panel showing the active workspace's folder as a tree: folders expand/collapse, files and folders with icons by type, gitignored files dimmed, git status colours (modified, added, untracked).
   - Toggle with a shortcut (`Ctrl+Shift+E`, see the table below) and a title-bar button; it can sit as a tab in the sidebar next to Workspaces, or as its own panel. Resizable.
   - Header buttons: New file, New folder, Refresh, Collapse all.

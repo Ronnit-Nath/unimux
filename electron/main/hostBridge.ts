@@ -18,6 +18,9 @@ export const ELECTRON_LOCAL_CHANNELS = [
   'sys:open-external',
   'sys:webview-devtools',
   'sys:pick-folder',
+  'sys:trash-item',
+  'sys:reveal-path',
+  'sys:open-in-editor',
 ] as const;
 
 /** Renderer channels forwarded to the host. `client:focus` is sent by Electron main itself. */
@@ -38,6 +41,8 @@ export function hostEventToRenderer(event: string, data: unknown): [string, ...u
       return ['pty:exit', d.surfaceId, d.exitCode];
     case 'pty.reset':
       return ['pty:reset', d.surfaceId];
+    case 'fs.changed':
+      return ['fs:changed', d.root, d.dirs, d.git];
     default:
       return null;
   }

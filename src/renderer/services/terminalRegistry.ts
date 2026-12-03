@@ -389,6 +389,11 @@ class TerminalRegistry {
     }
   }
 
+  /** Pastes text as typed (bracketed paste when the program asked for it), e.g. a dropped file's path. */
+  pasteText(surfaceId: string, text: string): void {
+    this.entries.get(surfaceId)?.terminal.paste(text);
+  }
+
   async pasteFromClipboard(surfaceId: string): Promise<void> {
     const entry = this.entries.get(surfaceId);
     if (!entry) return;

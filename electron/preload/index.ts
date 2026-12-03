@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { FileEntry } from '../../src/shared/fileTree';
 import type {
   AppSettings,
   BrowserBridgeRequest,
@@ -57,6 +58,8 @@ export interface UnimuxApi {
     surfaceType?: 'terminal' | 'browser';
     url?: string;
     shellProfileId?: string;
+    /** E13: Open Terminal Here. */
+    cwd?: string;
   }) => Promise<void>;
   focusPane: (workspaceId: string, paneId: string) => Promise<void>;
   focusDirection: (direction: FocusDirection) => Promise<void>;
@@ -110,6 +113,27 @@ export interface UnimuxApi {
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
   removeRecentFolder: (folder: string) => Promise<void>;
+
+  // E13: file explorer
+  /** One folder's entries (folders first, with git status); `rel` '' is the workspace folder. */
+  listFolder: (root: string, rel: string) => Promise<{ entries: FileEntry[]; truncated?: boolean }>;
+  /** A new empty file or folder in `relDir`; resolves to its relative path. */
+  createEntry: (root: string, relDir: string, name: string, kind: 'file' | 'dir') => Promise<string>;
+  /** Renames in place; resolves to the new relative path. */
+  renameEntry: (root: string, rel: string, newName: string) => Promise<string>;
+  /** Live updates for these folders ([] stops). */
+  watchFolders: (roots: string[]) => Promise<void>;
+  onFolderChanged: (cb: (root: string, dirs: string[], git: boolean) => void) => () => void;
+  /** A new terminal tab in the focused pane, in `cwd`, with the agent typed at its prompt. */
+  startAgentHere: (cwd: string, agentId: string) => Promise<{ surfaceId: string }>;
+  /** Moves a file or folder inside an open workspace folder to the Recycle Bin. */
+  trashItem: (absPath: string) => Promise<void>;
+  /** Shows the item selected in Windows File Explorer. */
+  revealPath: (absPath: string) => void;
+  /** Opens a file (at a line) or folder in the editor from Settings; rejects with why it couldn't. */
+  openInEditor: (absPath: string, line?: number, col?: number) => Promise<void>;
+  /** The path of a file dropped from Windows File Explorer ('' when it has none). */
+  pathForFile: (file: File) => string;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
@@ -214,6 +238,26 @@ const api: UnimuxApi = {
   closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
   pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
   openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
+  listFolder: (root, rel) => ipcRenderer.invoke('fs:list', root, rel),
+  createEntry: (root, relDir, name, kind) => ipcRenderer.invoke('fs:create', root, relDir, name, kind),
+  renameEntry: (root, rel, newName) => ipcRenderer.invoke('fs:rename', root, rel, newName),
+  watchFolders: (roots) => ipcRenderer.invoke('fs:watch', roots),
+  onFolderChanged: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, root: string, dirs: string[], git: boolean) => cb(root, dirs, git);
+    ipcRenderer.on('fs:changed', handler);
+    return () => ipcRenderer.removeListener('fs:changed', handler);
+  },
+  startAgentHere: (cwd, agentId) => ipcRenderer.invoke('agents:start-here', cwd, agentId),
+  trashItem: (absPath) => ipcRenderer.invoke('sys:trash-item', absPath),
+  revealPath: (absPath) => ipcRenderer.send('sys:reveal-path', absPath),
+  openInEditor: (absPath, line, col) => ipcRenderer.invoke('sys:open-in-editor', absPath, line, col),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
   addFolderToWorkspace: (folder) => ipcRenderer.invoke('folders:add-to-workspace', folder),
   pinRecentFolder: (folder, pinned) => ipcRenderer.invoke('folders:pin-recent', folder, pinned),
   removeRecentFolder: (folder) => ipcRenderer.invoke('folders:remove-recent', folder),

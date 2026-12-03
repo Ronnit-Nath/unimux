@@ -13,12 +13,14 @@ import {
   Settings,
   Square,
   Copy,
+  FolderTree,
   X,
 } from 'lucide-react';
 import { agentEntries } from '@shared/paneStates';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 import { FileMenu } from './FileMenu';
+import { toggleExplorer } from '@renderer/services/explorerActions';
 
 export const TitleBar: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
@@ -27,6 +29,7 @@ export const TitleBar: React.FC = () => {
   const setSettingsOpen = useMuxStore((s) => s.setSettingsOpen);
   const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
   const notificationsOpen = useMuxStore((s) => s.notificationsOpen);
+  const explorerShown = useMuxStore((s) => s.sidebarView === 'explorer' && !s.snapshot?.settings.sidebarCollapsed);
   const { hint, withHint } = useShortcutHint();
   const jumpTitle = withHint('Jump to the agent that has waited longest', 'jump-waiting');
 
@@ -183,6 +186,15 @@ export const TitleBar: React.FC = () => {
               </button>
             )}
           </div>
+          <button
+            type="button"
+            className={`icon-btn ${explorerShown ? 'active' : ''}`}
+            aria-label="Explorer"
+            title={withHint('Explorer', 'toggle-explorer')}
+            onClick={toggleExplorer}
+          >
+            <FolderTree size={14} />
+          </button>
           <button
             type="button"
             className="icon-btn"

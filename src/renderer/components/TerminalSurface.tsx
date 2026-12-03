@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import type { TerminalSurface as TerminalSurfaceModel } from '@shared/types';
 import { terminalRegistry } from '@renderer/services/terminalRegistry';
+import { droppedPathsText, isFileDrag } from '@renderer/services/fileDrop';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
 
@@ -100,6 +101,19 @@ export const TerminalSurfaceView: React.FC<Props> = ({
         e.preventDefault();
         e.stopPropagation();
         setContextMenu({ x: e.clientX, y: e.clientY });
+      }}
+      // E13: a file dragged from the explorer or from Windows File Explorer pastes its quoted path.
+      onDragOver={(e) => {
+        if (!isFileDrag(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(e) => {
+        const text = droppedPathsText(e.dataTransfer, surface.shellName, (f) => window.unimux.pathForFile(f));
+        if (!text) return;
+        e.preventDefault();
+        terminalRegistry.pasteText(surface.id, text);
+        terminalRegistry.focus(surface.id);
       }}
     >
       <div

@@ -41,6 +41,8 @@ import {
 import { ShortcutRouter } from './shortcutRouter';
 import { applyExplorerMenu, type ExplorerLaunch } from './explorerMenu';
 import { openFolderArg } from '../../src/shared/folders';
+import { explorerRoots, isInsideFolder } from '../../src/shared/fileTree';
+import { openInEditor } from './editorLauncher';
 import { renderTrayIconPng } from './trayIcon';
 
 /**
@@ -611,6 +613,23 @@ function registerIpcHandlers(): void {
     };
     const res = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
     return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
+  // E13: only files and folders inside an open workspace folder go to the Recycle Bin.
+  ipcHandle('sys:trash-item', async (absPath: string) => {
+    const roots = snapshot ? explorerRoots(snapshot.workspaces) : [];
+    if (!path.isAbsolute(absPath) || !roots.some((r) => isInsideFolder(r, absPath))) {
+      throw new Error(`Not inside an open workspace folder: ${absPath}`);
+    }
+    if (roots.some((r) => isInsideFolder(absPath, r))) throw new Error("A workspace's own folder can't be deleted here");
+    await shell.trashItem(absPath);
+  });
+  ipcOn('sys:reveal-path', (absPath: string) => {
+    if (path.isAbsolute(absPath)) shell.showItemInFolder(absPath);
+  });
+  // E13/E6: the editor from Settings (default `code`), never through a shell that parses names.
+  ipcHandle('sys:open-in-editor', (absPath: string, line?: number, col?: number) => {
+    if (!path.isAbsolute(absPath)) throw new Error(`Not a full path: ${absPath}`);
+    openInEditor(snapshot?.settings.editorCommand ?? 'code', { path: absPath, line, col });
   });
   ipcOn('sys:webview-devtools', (wcId: number) => {
     const wc = webContents.fromId(wcId);

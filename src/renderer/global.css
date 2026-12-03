@@ -650,3 +650,159 @@ body,
   font-size: 12.5px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
+
+/* ---- E13 file explorer ---- */
+.sidebar-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.sidebar-tab {
+  padding: 2px 7px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sidebar-tab:hover {
+  color: var(--text-primary);
+}
+
+.sidebar-tab[aria-selected="true"] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.explorer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 4px 12px;
+}
+
+.explorer-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.explorer-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 8px;
+  outline: none;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding-right: 8px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tree-row:hover {
+  background: var(--bg-hover);
+}
+
+.tree-row[aria-selected="true"] {
+  background: var(--bg-active);
+}
+
+.explorer-tree:focus-visible .tree-row[aria-selected="true"] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.tree-chevron,
+.tree-icon {
+  display: inline-flex;
+  width: 14px;
+  flex-shrink: 0;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-git {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.tree-row[data-git="modified"],
+.tree-row[data-git="renamed"] {
+  color: var(--warning);
+}
+
+.tree-row[data-git="added"],
+.tree-row[data-git="untracked"] {
+  color: var(--success);
+}
+
+.tree-row[data-git="deleted"],
+.tree-row[data-git="conflict"] {
+  color: var(--danger);
+}
+
+.tree-row[data-ignored="true"] {
+  opacity: 0.5;
+}
+
+.tree-editing {
+  height: auto;
+  min-height: 22px;
+  cursor: default;
+}
+
+.tree-input {
+  width: 100%;
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.tree-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.tree-error {
+  font-size: 11px;
+  color: var(--danger);
+  white-space: normal;
+}
+
+.tree-note {
+  padding: 3px 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

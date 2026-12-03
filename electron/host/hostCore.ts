@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
 import type net from 'node:net';
 import path from 'node:path';
-import { agentDetectionNames } from '../../src/shared/agents';
+import { agentDetectionNames, findAgentById } from '../../src/shared/agents';
+import { explorerRoots, isInsideFolder } from '../../src/shared/fileTree';
+import { FileTreeService } from '../main/fileTree';
+import { FolderWatcher } from './folderWatcher';
 import { collectSurfaceIds } from '../../src/shared/splitTree';
 import type { AppSettings } from '../../src/shared/types';
 import {
@@ -68,6 +71,13 @@ export class HostCore extends EventEmitter {
   private readonly controlFilePath: string;
   private readonly methods: ReturnType<typeof createAppMethods>;
   private readonly processSnapshotter = new ProcessSnapshotter();
+  /** E13: the file explorer's folder reads and edits, inside open workspace folders only. */
+  readonly fileTree = new FileTreeService({ roots: () => explorerRoots(this.mux.getWorkspaces()) });
+  /** E13: live updates for the folders the explorer shows. */
+  private readonly folderWatcher = new FolderWatcher((root, dirs, git) => {
+    this.fileTree.invalidate(root);
+    this.hub.broadcast('fs.changed', { root, dirs, git });
+  });
   private readonly scrollback: ScrollbackStore;
   /** Terminals with output since their scrollback was last saved. */
   private dirtyScrollback = new Set<string>();
@@ -193,6 +203,7 @@ export class HostCore extends EventEmitter {
     for (const t of this.timers.splice(0)) clearInterval(t);
     for (const fn of this.unwire.splice(0)) fn();
     this.processSnapshotter.dispose();
+    this.folderWatcher.dispose();
     // Before anything is awaited: shells that exit from here on (ours below, or killed by the OS
     // during a reboot) must not change the state that's being saved, e.g. cancel a resume offer.
     this.pty.removeAllListeners();
@@ -259,6 +270,30 @@ export class HostCore extends EventEmitter {
     }
     if (enabled()) this.scrollback.retain(new Set(ids));
     else this.scrollback.clear();
+  }
+
+  /** E13: watch the folders the explorer shows (open workspace folders only); [] stops. */
+  watchFolders(roots: string[]): void {
+    const open = explorerRoots(this.mux.getWorkspaces()).map((r) => path.resolve(r).toLowerCase());
+    this.folderWatcher.watch(roots.filter((r) => path.isAbsolute(r) && open.includes(path.resolve(r).toLowerCase())));
+  }
+
+  /**
+   * E13: the explorer's "Start agent here": a new terminal tab in the focused pane, in `cwd`,
+   * with the agent typed at its first prompt.
+   */
+  startAgentHere(cwd: string, agentId: string): { surfaceId: string } {
+    const def = findAgentById(this.mux.getSettings().agents, agentId);
+    if (!def) throw new Error(`Unknown agent: ${agentId}`);
+    if (!path.isAbsolute(cwd) || !explorerRoots(this.mux.getWorkspaces()).some((r) => isInsideFolder(r, cwd))) {
+      throw new Error(`Not inside an open workspace folder: ${cwd}`);
+    }
+    const res = this.mux.createSurfaceInPane({ surfaceType: 'terminal', cwd });
+    if (!res) throw new Error('No pane to start the agent in');
+    this.worktreeDeps()
+      .typeAtPrompt(res.surface.id, def.command)
+      .catch((err) => this.log(`couldn't start ${def.command}: ${String(err)}`));
+    return { surfaceId: res.surface.id };
   }
 
   /** D1: what New Agent + Worktree and closing a worktree workspace need from the host. */

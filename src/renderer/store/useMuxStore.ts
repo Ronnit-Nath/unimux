@@ -15,6 +15,8 @@ export interface UiOverlayState {
   closeWorktreeId: string | null;
   /** E14: the workspace whose Close Folder asks first (agents or commands run there). */
   closeFolderId: string | null;
+  /** E13: what the sidebar shows. */
+  sidebarView: 'workspaces' | 'explorer';
   findTerminalSurfaceId: string | null;
 }
 
@@ -30,6 +32,7 @@ interface MuxStore extends UiOverlayState {
   setFleetOpen: (open: boolean) => void;
   setCloseWorktreeId: (workspaceId: string | null) => void;
   setCloseFolderId: (workspaceId: string | null) => void;
+  setSidebarView: (view: 'workspaces' | 'explorer') => void;
   /** A short message at the bottom of the window (e.g. why a folder couldn't be opened). */
   notice: { id: number; text: string } | null;
   showNotice: (text: string | null) => void;
@@ -48,6 +51,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   fleetOpen: false,
   closeWorktreeId: null,
   closeFolderId: null,
+  sidebarView: 'workspaces',
   notice: null,
   findTerminalSurfaceId: null,
 
@@ -120,6 +124,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
     }),
   setCloseWorktreeId: (workspaceId) => set({ closeWorktreeId: workspaceId }),
   setCloseFolderId: (workspaceId) => set({ closeFolderId: workspaceId }),
+  setSidebarView: (view) => set({ sidebarView: view }),
   showNotice: (text) => set((s) => ({ notice: text ? { id: (s.notice?.id ?? 0) + 1, text } : null })),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   closeAllOverlays: () =>

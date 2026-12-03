@@ -66,7 +66,12 @@ export function sanitizeRecentFolders(value: unknown): RecentFolder[] {
 
 /** The open workspace whose folder is `folder` (its own folder, or its worktree's). */
 export function findWorkspaceForFolder(workspaces: readonly Workspace[], folder: string): Workspace | undefined {
-  return workspaces.find((w) => sameFolder(w.cwd, folder) || (w.worktree && sameFolder(w.worktree.path, folder)));
+  return workspaces.find(
+    (w) =>
+      sameFolder(w.cwd, folder) ||
+      (w.folder !== undefined && sameFolder(w.folder, folder)) ||
+      (w.worktree && sameFolder(w.worktree.path, folder)),
+  );
 }
 
 /** What closing a workspace would stop: live agents, and commands running in its shells. */

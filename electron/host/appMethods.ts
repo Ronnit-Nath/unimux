@@ -67,7 +67,7 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     ) => void mux.splitWorkspacePane(opts),
     'mux:create-surface': (
       _c,
-      opts: { workspaceId?: string; paneId?: string; surfaceType?: 'terminal' | 'browser'; url?: string; shellProfileId?: string },
+      opts: { workspaceId?: string; paneId?: string; surfaceType?: 'terminal' | 'browser'; url?: string; shellProfileId?: string; cwd?: string },
     ) => void mux.createSurfaceInPane(opts),
     'mux:focus-pane': (_c, workspaceId: string, paneId: string) => void mux.focusPane(workspaceId, paneId),
     'mux:focus-direction': (_c, direction: FocusDirection) => void mux.focusDirection(direction),
@@ -119,6 +119,13 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'folders:add-to-workspace': (_c, folder: string) => mux.addFolderToWorkspace(folder),
     'folders:pin-recent': (_c, folder: string, pinned: boolean) => void mux.setRecentFolderPinned(folder, pinned),
     'folders:remove-recent': (_c, folder: string) => void mux.removeRecentFolder(folder),
+
+    // E13: the file explorer (folders an open workspace is in only; see FileTreeService).
+    'fs:list': (_c, root: string, rel: string) => core.fileTree.list(root, rel),
+    'fs:create': (_c, root: string, relDir: string, name: string, kind: 'file' | 'dir') => core.fileTree.create(root, relDir, name, kind),
+    'fs:rename': (_c, root: string, rel: string, newName: string) => core.fileTree.rename(root, rel, newName),
+    'fs:watch': (_c, roots: string[]) => core.watchFolders(roots),
+    'agents:start-here': (_c, cwd: string, agentId: string) => core.startAgentHere(cwd, agentId),
 
     // E0: which agents' commands are on PATH (the New Agent dialog dims the others).
     'agents:check-installed': () => installedAgents(mux.getSettings().agents),

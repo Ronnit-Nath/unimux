@@ -50,5 +50,10 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'folders:add-to-workspace',
   'folders:pin-recent',
   'folders:remove-recent',
+  'fs:list',
+  'fs:create',
+  'fs:rename',
+  'fs:watch',
+  'agents:start-here',
   'client:focus',
 ];
