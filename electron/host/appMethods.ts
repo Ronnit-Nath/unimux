@@ -114,6 +114,12 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'worktree:close-workspace': (_c, workspaceId: string, opts: { remove: boolean; force: boolean }) =>
       closeWorktreeWorkspace(core.worktreeDeps(), workspaceId, opts),
 
+    // E14: Open Folder / Open Recent / Add Folder to Workspace (the host checks the folder exists).
+    'folders:open': (_c, folder: string) => mux.openFolder(folder),
+    'folders:add-to-workspace': (_c, folder: string) => mux.addFolderToWorkspace(folder),
+    'folders:pin-recent': (_c, folder: string, pinned: boolean) => void mux.setRecentFolderPinned(folder, pinned),
+    'folders:remove-recent': (_c, folder: string) => void mux.removeRecentFolder(folder),
+
     // E0: which agents' commands are on PATH (the New Agent dialog dims the others).
     'agents:check-installed': () => installedAgents(mux.getSettings().agents),
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  FolderOpen,
+  FolderX,
   Columns2,
   FolderPlus,
   GitBranchPlus,
@@ -19,7 +21,9 @@ import {
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
-import { requestCloseWorkspace } from '@renderer/services/closeActions';
+import { requestCloseFolder, requestCloseWorkspace } from '@renderer/services/closeActions';
+import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
+import { folderName } from '@shared/worktrees';
 
 interface PaletteAction {
   id: string;
@@ -178,6 +182,37 @@ export const CommandPalette: React.FC = () => {
         icon: <HelpCircle size={14} />,
         run: () => setShortcutsOpen(true),
       },
+      {
+        id: 'open-folder',
+        label: 'Open Folder…',
+        category: 'File',
+        shortcut: hint('open-folder'),
+        icon: <FolderOpen size={14} />,
+        run: () => void openFolderPicker(),
+      },
+      {
+        id: 'add-folder',
+        label: 'Add Folder to Workspace…',
+        category: 'File',
+        icon: <FolderPlus size={14} />,
+        run: () => void addFolderPicker(),
+      },
+      {
+        id: 'close-folder',
+        label: `Close Folder "${activeWs?.customTitle ?? activeWs?.title ?? ''}"`,
+        category: 'File',
+        icon: <FolderX size={14} />,
+        run: () => {
+          if (activeWs) requestCloseFolder(activeWs.id);
+        },
+      },
+      ...(snapshot.recentFolders ?? []).map((f) => ({
+        id: `recent-${f.path}`,
+        label: `Open Recent: ${folderName(f.path)} (${f.path})`,
+        category: 'File',
+        icon: <FolderOpen size={14} />,
+        run: () => void openFolderPath(f.path),
+      })),
       {
         id: 'close-workspace',
         label: `Close Workspace "${activeWs?.customTitle ?? activeWs?.title ?? ''}"`,

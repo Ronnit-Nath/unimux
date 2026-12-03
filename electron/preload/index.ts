@@ -100,8 +100,16 @@ export interface UnimuxApi {
     workspaceId: string,
     opts: { remove: boolean; force: boolean },
   ) => Promise<{ closed: boolean; removed: boolean; error?: string }>;
-  /** A folder picker; null when cancelled. */
-  pickFolder: (defaultPath?: string) => Promise<string | null>;
+  /** A folder picker; null when cancelled. `title` names the dialog. */
+  pickFolder: (defaultPath?: string, title?: string) => Promise<string | null>;
+
+  // E14: folders
+  /** A workspace in that folder (the one already open there, or a new one with a shell). */
+  openFolder: (folder: string) => Promise<{ workspaceId: string; created: boolean }>;
+  /** A shell in that folder, split right of the focused pane. */
+  addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
+  pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
+  removeRecentFolder: (folder: string) => Promise<void>;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
@@ -204,7 +212,11 @@ const api: UnimuxApi = {
   createWorktreeAgent: (opts) => ipcRenderer.invoke('worktree:create', opts),
   worktreeStatus: (workspaceId) => ipcRenderer.invoke('worktree:status', workspaceId),
   closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
-  pickFolder: (defaultPath) => ipcRenderer.invoke('sys:pick-folder', defaultPath),
+  pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
+  openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
+  addFolderToWorkspace: (folder) => ipcRenderer.invoke('folders:add-to-workspace', folder),
+  pinRecentFolder: (folder, pinned) => ipcRenderer.invoke('folders:pin-recent', folder, pinned),
+  removeRecentFolder: (folder) => ipcRenderer.invoke('folders:remove-recent', folder),
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
   setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),

@@ -46,5 +46,9 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'worktree:status',
   'worktree:close-workspace',
   'agents:check-installed',
+  'folders:open',
+  'folders:add-to-workspace',
+  'folders:pin-recent',
+  'folders:remove-recent',
   'client:focus',
 ];

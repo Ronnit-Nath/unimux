@@ -268,8 +268,12 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'worktree:status': [id],
   'worktree:close-workspace': [id, req(shape({ remove: req(bool), force: req(bool) }))],
   'agents:check-installed': [],
+  'folders:open': [req(str(4096))],
+  'folders:add-to-workspace': [req(str(4096))],
+  'folders:pin-recent': [req(str(4096)), req(bool)],
+  'folders:remove-recent': [req(str(4096))],
   // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
-  'sys:pick-folder': [opt(str(4096))],
+  'sys:pick-folder': [opt(str(4096)), opt(str(200))],
   'shortcuts:set-recording': [req(bool)],
   'agents:hook-status': [],
   'agents:hook-preview': [req(oneOf(...HOOK_AGENT_IDS)), req(oneOf('install', 'uninstall'))],

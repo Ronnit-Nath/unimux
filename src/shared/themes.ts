@@ -399,6 +399,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   shellIntegration: true,
   shortcuts: {},
   agents: defaultAgents(),
+  defaultFolder: '',
+  explorerContextMenu: false,
   uiFont: 'default',
   alertOnWaiting: true,
   alertOnError: true,

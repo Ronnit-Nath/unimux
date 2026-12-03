@@ -18,6 +18,7 @@ import {
 import { agentEntries } from '@shared/paneStates';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+import { FileMenu } from './FileMenu';
 
 export const TitleBar: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
@@ -71,6 +72,7 @@ export const TitleBar: React.FC = () => {
         >
           {sidebarCollapsed ? <PanelLeft size={15} /> : <PanelLeftClose size={15} />}
         </button>
+        <FileMenu />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span

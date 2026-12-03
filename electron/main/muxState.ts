@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -43,6 +44,14 @@ import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
 import { resolveShellProfile } from './shellProfiles';
 import { windowsPtyFor } from '../../src/shared/windowsPty';
 import { sameRepo, workspaceRepoRoot } from '../../src/shared/worktrees';
+import {
+  addRecentFolder,
+  findWorkspaceForFolder,
+  removeRecentFolder,
+  setRecentFolderPinned,
+  sortedRecentFolders,
+  type RecentFolder,
+} from '../../src/shared/folders';
 
 const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
 
@@ -56,6 +65,8 @@ export class MuxStateManager extends EventEmitter {
   private shellProfiles: ShellProfile[] = [];
   private socketPath = '';
   private saveTimer: NodeJS.Timeout | null = null;
+  /** E14: Open Recent (saved in recent-folders.json). */
+  private recentFolders: RecentFolder[] = [];
 
   constructor(
     private readonly store: SessionStore,
@@ -66,6 +77,7 @@ export class MuxStateManager extends EventEmitter {
     this.shellProfiles = shellProfiles;
     this.socketPath = socketPath;
     this.settings = store.loadSettings();
+    this.recentFolders = store.loadRecentFolders();
 
     const restored = this.settings.restoreSessionOnLaunch ? store.loadSession() : null;
     if (restored) {
@@ -84,7 +96,7 @@ export class MuxStateManager extends EventEmitter {
   }
 
   private createInitialWorkspace(): void {
-    const home = os.homedir();
+    const home = this.defaultFolder() ?? os.homedir();
     const termId = createId('surf');
     const pane = createPaneNode([termId], termId);
     const wsId = createId('ws');
@@ -145,6 +157,7 @@ export class MuxStateManager extends EventEmitter {
       settings: this.settings,
       shellProfiles: this.shellProfiles,
       socketPath: this.socketPath,
+      recentFolders: sortedRecentFolders(this.recentFolders),
       windowsPty: WINDOWS_PTY,
     };
   }
@@ -231,7 +244,7 @@ export class MuxStateManager extends EventEmitter {
     /** D1: the git worktree this workspace is for; it's placed after the repo's other workspaces. */
     worktree?: WorktreeInfo;
   }): { workspace: Workspace; surface: Surface; paneId: string } {
-    const cwd = opts?.cwd || this.getActiveWorkspace()?.cwd || os.homedir();
+    const cwd = opts?.cwd || this.defaultFolder() || this.getActiveWorkspace()?.cwd || os.homedir();
     const now = Date.now();
     const surfaceId = createId('surf');
     const pane = createPaneNode([surfaceId], surfaceId);
@@ -250,7 +263,8 @@ export class MuxStateManager extends EventEmitter {
 
     const workspace: Workspace = {
       id: wsId,
-      title: opts?.title || path.basename(cwd) || `Workspace ${this.workspaces.length + 1}`,
+      // A drive root ("C:\") has no base name: it's titled "C:".
+      title: opts?.title || path.basename(cwd) || cwd.replace(/[\\/]+$/, '') || `Workspace ${this.workspaces.length + 1}`,
       customTitle: opts?.title,
       color,
       root: pane,
@@ -285,6 +299,60 @@ export class MuxStateManager extends EventEmitter {
     }
     this.emitChanged();
     return { workspace, surface, paneId: pane.id };
+  }
+
+  /** E14: Settings' default folder for new workspaces, when set and still there. */
+  private defaultFolder(): string | undefined {
+    const folder = this.settings.defaultFolder;
+    return folder && isDirectory(folder) ? folder : undefined;
+  }
+
+  /**
+   * E14: Open Folder. Switches to the workspace already in that folder, else creates one there
+   * (with a shell in it). Throws for a path that isn't an existing folder.
+   */
+  openFolder(folder: string): { workspaceId: string; created: boolean } {
+    const resolved = checkFolder(folder);
+    // Compared by real path too: a shell reports its folder in long form (C:\Users\Jane Doe),
+    // while a path may come in 8.3 form (C:\Users\JANEDO~1) or through a junction.
+    const real = realFolder(resolved);
+    const existing =
+      findWorkspaceForFolder(this.workspaces, resolved) ??
+      this.workspaces.find((w) => realFolder(w.cwd) === real || (w.worktree && realFolder(w.worktree.path) === real));
+    // The open workspace's own spelling of the folder, whatever case or slashes were typed.
+    this.rememberFolder(existing?.cwd ?? resolved);
+    if (existing) {
+      this.selectWorkspace(existing.id);
+      return { workspaceId: existing.id, created: false };
+    }
+    const { workspace } = this.createWorkspace({ cwd: resolved });
+    return { workspaceId: workspace.id, created: true };
+  }
+
+  /** E14: Add Folder to Workspace: a shell in that folder, split right of the focused pane. */
+  addFolderToWorkspace(folder: string, workspaceId?: string): { workspaceId: string; surfaceId: string } {
+    const resolved = checkFolder(folder);
+    const res = this.splitWorkspacePane({ workspaceId, orientation: 'right', cwd: resolved });
+    if (!res) throw new Error('No workspace to add the folder to');
+    this.rememberFolder(resolved);
+    return { workspaceId: res.workspace.id, surfaceId: res.surface.id };
+  }
+
+  setRecentFolderPinned(folder: string, pinned: boolean): void {
+    this.recentFolders = setRecentFolderPinned(this.recentFolders, folder, pinned);
+    this.store.saveRecentFolders(this.recentFolders);
+    this.emit('changed', this.getSnapshot());
+  }
+
+  removeRecentFolder(folder: string): void {
+    this.recentFolders = removeRecentFolder(this.recentFolders, folder);
+    this.store.saveRecentFolders(this.recentFolders);
+    this.emit('changed', this.getSnapshot());
+  }
+
+  private rememberFolder(folder: string): void {
+    this.recentFolders = addRecentFolder(this.recentFolders, folder, Date.now());
+    this.store.saveRecentFolders(this.recentFolders);
   }
 
   selectWorkspace(workspaceId: string): boolean {
@@ -963,5 +1031,43 @@ function safeUrlTitle(rawUrl: string): string {
     return u.host || rawUrl;
   } catch {
     return rawUrl;
+  }
+}
+
+function isDirectory(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The folder's real path in long form, lowercase (for comparing); the path itself when it's gone. */
+function realFolder(p: string): string {
+  let out = p;
+  try {
+    out = fs.realpathSync.native(p);
+  } catch {
+    // compared as given
+  }
+  return out.replace(/[\\/]+$/, '').toLowerCase();
+}
+
+/** An absolute path to an existing folder, in long form; throws with a message for the UI. */
+function checkFolder(folder: string): string {
+  if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Pick a folder (a full path)');
+  const resolved = path.resolve(folder);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw new Error(`Folder not found: ${folder}`);
+  }
+  if (!stat.isDirectory()) throw new Error(`Not a folder: ${folder}`);
+  try {
+    // Long names (not C:\Users\JANEDO~1), as shells and Explorer show them.
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
   }
 }

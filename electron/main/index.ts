@@ -39,6 +39,8 @@ import {
   type RendererTarget,
 } from './security';
 import { ShortcutRouter } from './shortcutRouter';
+import { applyExplorerMenu, type ExplorerLaunch } from './explorerMenu';
+import { openFolderArg } from '../../src/shared/folders';
 import { renderTrayIconPng } from './trayIcon';
 
 /**
@@ -325,8 +327,41 @@ async function askAfterHostLost(): Promise<LostChoice> {
   return response === 0 ? 'restart' : 'quit';
 }
 
+/** E14: what Explorer's "Open in Unimux" starts: this app (and, in a dev run, its folder). */
+function explorerLaunch(): ExplorerLaunch {
+  const appArgs = app.isPackaged ? [] : [app.getAppPath()];
+  if (app.commandLine.hasSwitch('user-data-dir')) appArgs.push(`--user-data-dir=${app.getPath('userData')}`);
+  return { exe: process.execPath, appArgs };
+}
+
+/** The Explorer entry as last applied (undefined until the first snapshot). */
+let explorerMenuApplied: boolean | undefined;
+
+function syncExplorerMenu(enabled: boolean): void {
+  if (enabled === explorerMenuApplied) return;
+  const first = explorerMenuApplied === undefined;
+  explorerMenuApplied = enabled;
+  // At launch only a turned-on entry is rewritten (the app may have moved); off needs no work.
+  if (first && !enabled) return;
+  applyExplorerMenu(enabled, explorerLaunch()).catch((err) => console.error('Explorer menu:', err));
+}
+
+/** E14: a folder from Explorer (`--open-folder <path>`), opened once the host answers. */
+let pendingOpenFolder: string | undefined = openFolderArg(process.argv);
+
+function openPendingFolder(): void {
+  const folder = pendingOpenFolder;
+  const client = supervisor.client;
+  if (!folder || !client) return;
+  pendingOpenFolder = undefined;
+  client.call('folders:open', folder).catch((err: unknown) => {
+    dialog.showErrorBox('Unimux', `Couldn't open ${folder}: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}
+
 function applySnapshot(next: MuxStateSnapshot): void {
   snapshot = next;
+  syncExplorerMenu(next.settings?.explorerContextMenu === true);
   const json = JSON.stringify(next.settings?.shortcuts ?? {});
   if (json !== shortcutsJson) {
     shortcutsJson = json;
@@ -345,6 +380,7 @@ async function onHostConnected(client: HostClient, { restarted }: { restarted: b
       if (firstState && restarted) {
         for (const s of Object.values(snapshot!.surfaces)) if (s.type === 'terminal') sendToRenderer('pty:reset', s.id);
       }
+      if (firstState) openPendingFolder();
       firstState = false;
       return;
     }
@@ -567,9 +603,9 @@ function registerIpcHandlers(): void {
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
   });
   // D1: the New Agent dialog's Browse button.
-  ipcHandle('sys:pick-folder', async (defaultPath?: string) => {
+  ipcHandle('sys:pick-folder', async (defaultPath?: string, title?: string) => {
     const options: Electron.OpenDialogOptions = {
-      title: 'Pick a git repo',
+      title: title || 'Pick a git repo',
       properties: ['openDirectory'],
       ...(defaultPath ? { defaultPath } : {}),
     };
@@ -634,7 +670,15 @@ async function startHost(): Promise<boolean> {
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
-  app.on('second-instance', showWindow);
+  app.on('second-instance', (_e, argv) => {
+    showWindow();
+    // E14: "Open in Unimux" from Explorer while Unimux runs.
+    const folder = openFolderArg(argv);
+    if (folder) {
+      pendingOpenFolder = folder;
+      openPendingFolder();
+    }
+  });
 
   app.whenReady().then(async () => {
     installSessionPolicies();

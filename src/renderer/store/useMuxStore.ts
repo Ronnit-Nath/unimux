@@ -13,6 +13,8 @@ export interface UiOverlayState {
   fleetOpen: boolean;
   /** D1: the worktree workspace whose close asks keep or remove. */
   closeWorktreeId: string | null;
+  /** E14: the workspace whose Close Folder asks first (agents or commands run there). */
+  closeFolderId: string | null;
   findTerminalSurfaceId: string | null;
 }
 
@@ -27,6 +29,10 @@ interface MuxStore extends UiOverlayState {
   setNewAgentOpen: (open: boolean) => void;
   setFleetOpen: (open: boolean) => void;
   setCloseWorktreeId: (workspaceId: string | null) => void;
+  setCloseFolderId: (workspaceId: string | null) => void;
+  /** A short message at the bottom of the window (e.g. why a folder couldn't be opened). */
+  notice: { id: number; text: string } | null;
+  showNotice: (text: string | null) => void;
   setFindTerminalSurfaceId: (surfaceId: string | null) => void;
   closeAllOverlays: () => void;
 }
@@ -41,6 +47,8 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   newAgentOpen: false,
   fleetOpen: false,
   closeWorktreeId: null,
+  closeFolderId: null,
+  notice: null,
   findTerminalSurfaceId: null,
 
   setSnapshot: (incoming) => {
@@ -111,6 +119,8 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       newAgentOpen: false,
     }),
   setCloseWorktreeId: (workspaceId) => set({ closeWorktreeId: workspaceId }),
+  setCloseFolderId: (workspaceId) => set({ closeFolderId: workspaceId }),
+  showNotice: (text) => set((s) => ({ notice: text ? { id: (s.notice?.id ?? 0) + 1, text } : null })),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   closeAllOverlays: () =>
     set({
@@ -121,6 +131,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       newAgentOpen: false,
       fleetOpen: false,
       closeWorktreeId: null,
+      closeFolderId: null,
       findTerminalSurfaceId: null,
     }),
 }));

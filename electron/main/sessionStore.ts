@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from '../../src/shared/themes';
 import type { AppSettings, LayoutNode, Surface, TerminalSurface, Workspace, WorktreeInfo } from '../../src/shared/types';
 import { isWorktreeAgent } from '../../src/shared/worktrees';
 import { defaultAgents, migrateAgentProcessNames, sanitizeAgentDefs } from '../../src/shared/agents';
+import { sanitizeRecentFolders, type RecentFolder } from '../../src/shared/folders';
 
 export interface PersistedSession {
   version: number;
@@ -25,12 +26,14 @@ export class SessionStore {
   private readonly userDataDir: string;
   private readonly settingsPath: string;
   private readonly sessionPath: string;
+  private readonly recentFoldersPath: string;
 
   /** `baseDir` is the user data folder (the host gets it from the app; C1). */
   constructor(baseDir: string) {
     this.userDataDir = baseDir;
     this.settingsPath = path.join(this.userDataDir, 'settings.json');
     this.sessionPath = path.join(this.userDataDir, 'session.json');
+    this.recentFoldersPath = path.join(this.userDataDir, 'recent-folders.json');
   }
 
   loadSettings(): AppSettings {
@@ -53,6 +56,23 @@ export class SessionStore {
       };
     } catch {
       return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  /** E14: Open Recent's list (a damaged file gives an empty list). */
+  loadRecentFolders(): RecentFolder[] {
+    try {
+      return sanitizeRecentFolders(JSON.parse(fs.readFileSync(this.recentFoldersPath, 'utf8')));
+    } catch {
+      return [];
+    }
+  }
+
+  saveRecentFolders(list: RecentFolder[]): void {
+    try {
+      writeAtomicJson(this.recentFoldersPath, list);
+    } catch {
+      // Ignore transient write errors
     }
   }
 

@@ -299,7 +299,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Follows the workspace: switching workspace switches the tree.
   - The "configured editor" is the same setting as E6's (Ctrl+click on `file:line`).
 
-- [ ] **E14. Open and close folders (like VS Code)**
+- [x] **E14. Open and close folders (like VS Code)**
   - File menu / palette: Open Folder… (`Ctrl+O`), Open Recent (list of recent folders, pin and remove), Close Folder (closes that workspace, asks if agents are running), Add Folder to Workspace.
     - There is deliberately no application menu on Windows (its accelerators would fire for keys the app doesn't intercept; see CLAUDE.md), so "File menu" means a title-bar menu button plus the palette, not a native menu with accelerators.
     - `Ctrl+O` is free today and so reaches the shell (e.g. Bash's operate-and-get-next); like the other Ctrl bindings it's rebindable.

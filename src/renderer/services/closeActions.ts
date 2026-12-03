@@ -1,4 +1,5 @@
 import { collectPanes, collectSurfaceIds } from '@shared/splitTree';
+import { closeFolderWork } from '@shared/folders';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 
 /**
@@ -32,4 +33,19 @@ export function requestClosePane(workspaceId: string, paneId: string): void {
   const ws = useMuxStore.getState().snapshot?.workspaces.find((w) => w.id === workspaceId);
   if (ws?.worktree && collectPanes(ws.root).length === 1) ask(ws.id);
   else void window.unimux.closePane(workspaceId, paneId);
+}
+
+/**
+ * E14: Close Folder closes the workspace, asking first when agents or commands run there
+ * (CloseFolderDialog). A worktree workspace then still asks keep or remove.
+ */
+export function requestCloseFolder(workspaceId: string, opts: { confirmed?: boolean } = {}): void {
+  const snap = useMuxStore.getState().snapshot;
+  if (!snap) return;
+  const work = closeFolderWork(snap, workspaceId);
+  if (!opts.confirmed && work.agents + work.commands > 0) {
+    useMuxStore.getState().setCloseFolderId(workspaceId);
+    return;
+  }
+  requestCloseWorkspace(workspaceId);
 }

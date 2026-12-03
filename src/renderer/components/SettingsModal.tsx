@@ -320,6 +320,34 @@ export const SettingsModal: React.FC = () => {
             </div>
           </section>
 
+          {/* E14: folders */}
+          <section>
+            <SectionTitle>Folders</SectionTitle>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <Field label="Default folder for new workspaces (empty: the active workspace's folder)">
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <DefaultFolderInput value={settings.defaultFolder} onCommit={(v) => update({ defaultFolder: v })} />
+                  <button
+                    type="button"
+                    className="dialog-btn"
+                    onClick={() =>
+                      void window.unimux
+                        .pickFolder(settings.defaultFolder || undefined, 'Default folder for new workspaces')
+                        .then((p) => p && update({ defaultFolder: p }))
+                    }
+                  >
+                    Browse…
+                  </button>
+                </span>
+              </Field>
+              <ToggleRow
+                label={`"Open in Unimux" in File Explorer's right-click menu (this user only)`}
+                checked={settings.explorerContextMenu}
+                onChange={(v) => update({ explorerContextMenu: v })}
+              />
+            </div>
+          </section>
+
           {/* Agents */}
           <section>
             <SectionTitle>Agents</SectionTitle>
@@ -390,6 +418,30 @@ export const SettingsModal: React.FC = () => {
         </div>
       </div>
     </div>
+  );
+};
+
+/** Saved on blur or Enter, so typing a path doesn't send a patch per key. */
+const DefaultFolderInput: React.FC<{ value: string; onCommit: (v: string) => void }> = ({ value, onCommit }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    onCommit(draft.trim());
+    setDraft(null);
+  };
+  return (
+    <input
+      name="default-folder"
+      value={draft ?? value}
+      placeholder="D:\code"
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+      }}
+      style={{ ...inputStyle, flex: 1 }}
+    />
   );
 };
 

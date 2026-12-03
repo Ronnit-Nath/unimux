@@ -1,6 +1,7 @@
 import type { AgentDef } from './agents';
+import type { RecentFolder } from './folders';
 
-export type { AgentDef };
+export type { AgentDef, RecentFolder };
 
 export type SplitDirection = 'horizontal' | 'vertical';
 export type SplitOrientation = 'left' | 'right' | 'up' | 'down';
@@ -249,6 +250,10 @@ export interface AppSettings {
   alertSound: boolean;
   /** Drawer entries and rings still appear; toasts, flashing and sound don't. */
   doNotDisturb: boolean;
+  /** E14: where new workspaces start ('' = the active workspace's folder, else home). */
+  defaultFolder: string;
+  /** E14: "Open in Unimux" in File Explorer's right-click menu (per user, removed when off). */
+  explorerContextMenu: boolean;
 }
 
 export interface MuxStateSnapshot {
@@ -260,6 +265,8 @@ export interface MuxStateSnapshot {
   settings: AppSettings;
   shellProfiles: ShellProfile[];
   socketPath: string;
+  /** E14: folders opened with Open Folder / Add Folder, for Open Recent. */
+  recentFolders: RecentFolder[];
   /** Set when the host's PTYs are ConPTY: the renderer gives xterm the same option. */
   windowsPty?: { backend: 'conpty'; buildNumber?: number };
 }
