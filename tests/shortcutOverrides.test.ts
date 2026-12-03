@@ -98,8 +98,23 @@ describe('editing bindings', () => {
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0].chord).toBe('ctrl+d');
     expect([...conflicts[0].actions].sort()).toEqual(['split-right', 'toggle-zoom']);
-    // First definition in SHORTCUT_DEFS order wins (split-right is defined before toggle-zoom).
-    expect(matchAppShortcut(buildShortcutMap(overrides), ctrlD)?.action).toBe('split-right');
+    // The user's own binding wins over a default (the clash is still shown in Settings).
+    expect(matchAppShortcut(buildShortcutMap(overrides), ctrlD)?.action).toBe('toggle-zoom');
+    // Between two of the user's own bindings, the first definition in SHORTCUT_DEFS order wins.
+    const both = { 'split-right': ['Ctrl+D'], 'toggle-zoom': ['Ctrl+D'] };
+    expect(matchAppShortcut(buildShortcutMap(both), ctrlD)?.action).toBe('split-right');
+  });
+
+  it('a default added in an update never takes a key the user already bound', () => {
+    // Saved before D2 added Ctrl+Shift+A (fleet view) and D1 added Ctrl+Shift+N.
+    const overrides = { 'toggle-zoom': ['Ctrl+Shift+A'], 'split-down': ['Ctrl+Shift+N'] };
+    const map = buildShortcutMap(overrides);
+    expect(matchAppShortcut(map, key('A', 'KeyA', { ctrl: true, shift: true }))?.action).toBe('toggle-zoom');
+    expect(matchAppShortcut(map, key('N', 'KeyN', { ctrl: true, shift: true }))?.action).toBe('split-down');
+    // Main's router agrees.
+    const router = new ShortcutRouter();
+    router.setOverrides(overrides);
+    expect(router.route(key('A', 'KeyA', { ctrl: true, shift: true }))).toBe('toggle-zoom');
   });
 
   it('chordFromRecording ignores bare modifiers and cancels on Escape', () => {

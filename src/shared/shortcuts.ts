@@ -223,13 +223,21 @@ export function effectiveChords(overrides: ShortcutOverrides = {}): Map<string, 
   return result;
 }
 
-/** chord -> action. If two actions share a chord, the first in SHORTCUT_DEFS order wins. */
+/**
+ * chord -> action. If two actions share a chord, one the user bound wins over a default (so a
+ * default added in an update never takes a key the user already uses); otherwise the first in
+ * SHORTCUT_DEFS order wins. Settings still shows the clash (findConflicts).
+ */
 export function buildShortcutMap(overrides: ShortcutOverrides = {}): ShortcutMap {
   const map: ShortcutMap = new Map();
   const chords = effectiveChords(overrides);
-  for (const def of SHORTCUT_DEFS) {
-    for (const chord of chords.get(def.action) ?? []) {
-      if (!map.has(chord)) map.set(chord, def);
+  const isOverridden = (def: ShortcutDef) => Object.prototype.hasOwnProperty.call(overrides, def.action);
+  for (const userBound of [true, false]) {
+    for (const def of SHORTCUT_DEFS) {
+      if (isOverridden(def) !== userBound) continue;
+      for (const chord of chords.get(def.action) ?? []) {
+        if (!map.has(chord)) map.set(chord, def);
+      }
     }
   }
   return map;
