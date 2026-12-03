@@ -207,7 +207,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 
 ## Phase D: Worktrees and fleet
 
-- [ ] **D1. New agent + worktree (`Ctrl+Shift+N`)**
+- [x] **D1. New agent + worktree (`Ctrl+Shift+N`)**
   - Pick a repo, a branch name and an agent (Claude Code, Codex, shell).
   - Runs `git worktree add` under `<repo>/../<repo>-worktrees/<branch>`, **creates a new workspace** with its folder set to the worktree, and starts the agent there.
   - The sidebar groups workspaces by repo.

@@ -4,6 +4,7 @@ import {
   BellRing,
   ChevronDown,
   Folder,
+  FolderGit2,
   GitBranch,
   Globe,
   Plus,
@@ -15,6 +16,8 @@ import { WORKSPACE_COLORS } from '@shared/themes';
 import type { Workspace } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+import { requestCloseWorkspace } from '@renderer/services/closeActions';
+import { groupWorkspacesByRepo } from '@shared/worktrees';
 import { AgentsSection, KeysSection } from './AgentsSection';
 
 function formatPathShort(p: string): string {
@@ -68,6 +71,75 @@ export const Sidebar: React.FC = () => {
   const commitRename = (wsId: string) => {
     void window.unimux.renameWorkspace(wsId, draftTitle);
     setEditingWsId(null);
+  };
+
+  const renderWorkspace = (ws: Workspace, index: number) => {
+    const isActive = ws.id === snapshot.activeWorkspaceId;
+    const meta = snapshot.metadata[ws.id];
+    const panesCount = collectPanes(ws.root).length;
+    const surfaceCount = collectSurfaceIds(ws.root).length;
+    const isEditing = editingWsId === ws.id;
+    const statusPills = Object.values(ws.statuses ?? {});
+    const lastLog = ws.logs?.[ws.logs.length - 1];
+
+    return (
+      <React.Fragment key={ws.id}>
+      <WorkspaceCard
+        workspace={ws}
+        index={index}
+        isActive={isActive}
+        isEditing={isEditing}
+        draftTitle={draftTitle}
+        meta={meta}
+        panesCount={panesCount}
+        surfaceCount={surfaceCount}
+        statusPills={statusPills}
+        lastLog={lastLog}
+        isDropTarget={dropIndex === index && dragIndex !== index}
+        onDraftChange={setDraftTitle}
+        onStartRename={() => {
+          setEditingWsId(ws.id);
+          setDraftTitle(ws.customTitle ?? ws.title);
+        }}
+        onCommitRename={() => commitRename(ws.id)}
+        onCancelRename={() => setEditingWsId(null)}
+        onSelect={() => void window.unimux.selectWorkspace(ws.id)}
+        onClose={() => requestCloseWorkspace(ws.id)}
+        onCycleColor={() => {
+          const curIdx = WORKSPACE_COLORS.indexOf(ws.color as (typeof WORKSPACE_COLORS)[number]);
+          const nextColor = WORKSPACE_COLORS[(curIdx + 1) % WORKSPACE_COLORS.length];
+          void window.unimux.setWorkspaceColor(ws.id, nextColor);
+        }}
+        onOpenPort={(port) => {
+          void window.unimux.selectWorkspace(ws.id).then(() =>
+            window.unimux.splitPane({
+              workspaceId: ws.id,
+              orientation: 'right',
+              surfaceType: 'browser',
+              url: `http://localhost:${port}`,
+            }),
+          );
+        }}
+        onDragStart={() => setDragIndex(index)}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDropIndex(index);
+        }}
+        onDrop={() => {
+          if (dragIndex !== null && dragIndex !== index) {
+            void window.unimux.reorderWorkspaces(dragIndex, index);
+          }
+          setDragIndex(null);
+          setDropIndex(null);
+        }}
+        onDragEnd={() => {
+          setDragIndex(null);
+          setDropIndex(null);
+        }}
+      />
+      {isActive && <AgentsSection workspace={ws} />}
+      </React.Fragment>
+    );
   };
 
   return (
@@ -269,74 +341,22 @@ export const Sidebar: React.FC = () => {
           gap: 6,
         }}
       >
-        {snapshot.workspaces.map((ws, index) => {
-          const isActive = ws.id === snapshot.activeWorkspaceId;
-          const meta = snapshot.metadata[ws.id];
-          const panesCount = collectPanes(ws.root).length;
-          const surfaceCount = collectSurfaceIds(ws.root).length;
-          const isEditing = editingWsId === ws.id;
-          const statusPills = Object.values(ws.statuses ?? {});
-          const lastLog = ws.logs?.[ws.logs.length - 1];
-
-          return (
-            <React.Fragment key={ws.id}>
-            <WorkspaceCard
-              workspace={ws}
-              index={index}
-              isActive={isActive}
-              isEditing={isEditing}
-              draftTitle={draftTitle}
-              meta={meta}
-              panesCount={panesCount}
-              surfaceCount={surfaceCount}
-              statusPills={statusPills}
-              lastLog={lastLog}
-              isDropTarget={dropIndex === index && dragIndex !== index}
-              onDraftChange={setDraftTitle}
-              onStartRename={() => {
-                setEditingWsId(ws.id);
-                setDraftTitle(ws.customTitle ?? ws.title);
-              }}
-              onCommitRename={() => commitRename(ws.id)}
-              onCancelRename={() => setEditingWsId(null)}
-              onSelect={() => void window.unimux.selectWorkspace(ws.id)}
-              onClose={() => void window.unimux.closeWorkspace(ws.id)}
-              onCycleColor={() => {
-                const curIdx = WORKSPACE_COLORS.indexOf(ws.color as (typeof WORKSPACE_COLORS)[number]);
-                const nextColor = WORKSPACE_COLORS[(curIdx + 1) % WORKSPACE_COLORS.length];
-                void window.unimux.setWorkspaceColor(ws.id, nextColor);
-              }}
-              onOpenPort={(port) => {
-                void window.unimux.selectWorkspace(ws.id).then(() =>
-                  window.unimux.splitPane({
-                    workspaceId: ws.id,
-                    orientation: 'right',
-                    surfaceType: 'browser',
-                    url: `http://localhost:${port}`,
-                  }),
-                );
-              }}
-              onDragStart={() => setDragIndex(index)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDropIndex(index);
-              }}
-              onDrop={() => {
-                if (dragIndex !== null && dragIndex !== index) {
-                  void window.unimux.reorderWorkspaces(dragIndex, index);
-                }
-                setDragIndex(null);
-                setDropIndex(null);
-              }}
-              onDragEnd={() => {
-                setDragIndex(null);
-                setDropIndex(null);
-              }}
-            />
-            {isActive && <AgentsSection workspace={ws} />}
-            </React.Fragment>
-          );
-        })}
+        {groupWorkspacesByRepo(snapshot.workspaces, snapshot.metadata).map((group) =>
+          group.showHeader ? (
+            <div key={`repo:${group.repoRoot}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="repo-group-header" data-repo-group={group.label} title={group.repoRoot ?? undefined}>
+                <FolderGit2 size={12} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
+                <span className="tabular" style={{ marginLeft: 'auto', color: 'var(--text-muted)' }}>
+                  {group.items.length}
+                </span>
+              </div>
+              {group.items.map(({ workspace, index }) => renderWorkspace(workspace, index))}
+            </div>
+          ) : (
+            group.items.map(({ workspace, index }) => renderWorkspace(workspace, index))
+          ),
+        )}
       </div>
 
       <KeysSection />
@@ -617,8 +637,25 @@ const WorkspaceCard: React.FC<CardProps> = ({
           </span>
         </span>
 
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, flexShrink: 0 }}>
-          {panesCount}p/{surfaceCount}t
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+          {workspace.worktree && (
+            <span
+              data-worktree-chip
+              title={`Worktree of ${workspace.worktree.repoRoot} on ${workspace.worktree.branch}`}
+              style={{
+                fontSize: 10,
+                padding: '0 5px',
+                borderRadius: 4,
+                border: '1px solid var(--border)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              worktree
+            </span>
+          )}
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>
+            {panesCount}p/{surfaceCount}t
+          </span>
         </span>
       </div>
 

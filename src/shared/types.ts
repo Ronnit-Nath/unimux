@@ -129,6 +129,7 @@ export interface GitStatusInfo {
   dirty: boolean;
   ahead: number;
   behind: number;
+  /** D1: the repo's main worktree folder (the same for all its worktrees), for grouping by repo. */
   repoRoot?: string;
 }
 
@@ -142,6 +143,21 @@ export interface WorkspaceMetadata {
   foreground?: Record<string, string>;
 }
 
+/** D1: what a New Agent + Worktree workspace starts in its first terminal. */
+export type WorktreeAgent = 'claude' | 'codex' | 'shell';
+
+/** D1: the git worktree a workspace was created for (Ctrl+Shift+N). Saved with the session. */
+export interface WorktreeInfo {
+  /** The repo's main worktree. */
+  repoRoot: string;
+  /** The worktree folder (the workspace's folder when it was created). */
+  path: string;
+  branch: string;
+  /** The branch the repo was on when the worktree was made from it (unless detached). */
+  baseBranch?: string;
+  agent: WorktreeAgent;
+}
+
 export interface Workspace {
   id: string;
   title: string;
@@ -152,6 +168,8 @@ export interface Workspace {
   zoomedPaneId: string | null;
   cwd: string;
   pinned?: boolean;
+  /** D1: set when the workspace was created for a git worktree. */
+  worktree?: WorktreeInfo;
   statuses: Record<string, StatusPill>;
   progress: ProgressState | null;
   logs: LogEntry[];

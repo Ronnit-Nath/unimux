@@ -3,6 +3,7 @@ import {
   Bell,
   Columns2,
   FolderPlus,
+  GitBranchPlus,
   Globe,
   HelpCircle,
   Maximize2,
@@ -17,6 +18,7 @@ import {
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { requestCloseWorkspace } from '@renderer/services/closeActions';
 
 interface PaletteAction {
   id: string;
@@ -34,6 +36,7 @@ export const CommandPalette: React.FC = () => {
   const setSettingsOpen = useMuxStore((s) => s.setSettingsOpen);
   const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
   const setNotificationsOpen = useMuxStore((s) => s.setNotificationsOpen);
+  const setNewAgentOpen = useMuxStore((s) => s.setNewAgentOpen);
 
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -61,6 +64,14 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('new-workspace'),
         icon: <FolderPlus size={14} />,
         run: () => void window.unimux.createWorkspace(),
+      },
+      {
+        id: 'new-agent-worktree',
+        label: 'New Agent + Worktree…',
+        category: 'Workspace',
+        shortcut: hint('new-agent-worktree'),
+        icon: <GitBranchPlus size={14} />,
+        run: () => setNewAgentOpen(true),
       },
       {
         id: 'split-right',
@@ -163,7 +174,7 @@ export const CommandPalette: React.FC = () => {
         category: 'Workspace',
         icon: <FolderPlus size={14} />,
         run: () => {
-          if (activeWs) void window.unimux.closeWorkspace(activeWs.id);
+          if (activeWs) requestCloseWorkspace(activeWs.id);
         },
       },
     ];
@@ -210,7 +221,7 @@ export const CommandPalette: React.FC = () => {
     }
 
     return base;
-  }, [snapshot, setNotificationsOpen, setSettingsOpen, setShortcutsOpen]);
+  }, [snapshot, setNotificationsOpen, setSettingsOpen, setShortcutsOpen, setNewAgentOpen]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

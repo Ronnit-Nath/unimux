@@ -42,5 +42,8 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'mux:mark-all-read',
   'mux:test-notify',
   'mux:update-settings',
+  'worktree:create',
+  'worktree:status',
+  'worktree:close-workspace',
   'client:focus',
 ];

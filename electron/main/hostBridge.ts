@@ -17,6 +17,7 @@ export const ELECTRON_LOCAL_CHANNELS = [
   'win:is-maximized',
   'sys:open-external',
   'sys:webview-devtools',
+  'sys:pick-folder',
 ] as const;
 
 /** Renderer channels forwarded to the host. `client:focus` is sent by Electron main itself. */

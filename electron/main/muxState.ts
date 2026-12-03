@@ -37,10 +37,12 @@ import type {
   TerminalSurface,
   Workspace,
   WorkspaceMetadata,
+  WorktreeInfo,
 } from '../../src/shared/types';
 import { SessionStore, sanitizeSettingsPatch } from './sessionStore';
 import { resolveShellProfile } from './shellProfiles';
 import { windowsPtyFor } from '../../src/shared/windowsPty';
+import { sameRepo, workspaceRepoRoot } from '../../src/shared/worktrees';
 
 const WINDOWS_PTY = windowsPtyFor(process.platform, os.release());
 
@@ -226,6 +228,8 @@ export class MuxStateManager extends EventEmitter {
     shellProfileId?: string;
     initialUrl?: string;
     activate?: boolean;
+    /** D1: the git worktree this workspace is for; it's placed after the repo's other workspaces. */
+    worktree?: WorktreeInfo;
   }): { workspace: Workspace; surface: Surface; paneId: string } {
     const cwd = opts?.cwd || this.getActiveWorkspace()?.cwd || os.homedir();
     const now = Date.now();
@@ -253,6 +257,7 @@ export class MuxStateManager extends EventEmitter {
       focusedPaneId: pane.id,
       zoomedPaneId: null,
       cwd,
+      ...(opts?.worktree ? { worktree: opts.worktree } : {}),
       statuses: {},
       progress: null,
       logs: [],
@@ -262,7 +267,19 @@ export class MuxStateManager extends EventEmitter {
     };
 
     this.surfaces[surfaceId] = surface;
-    this.workspaces = [...this.workspaces, workspace];
+    // D1: next to the repo's other workspaces, so its sidebar group (and Ctrl+1..9) stays in order.
+    const repo = opts?.worktree?.repoRoot;
+    let lastOfRepo = -1;
+    if (repo) {
+      this.workspaces.forEach((w, i) => {
+        const root = workspaceRepoRoot(w, this.metadata[w.id]);
+        if (root && sameRepo(root, repo)) lastOfRepo = i;
+      });
+    }
+    this.workspaces =
+      lastOfRepo >= 0
+        ? [...this.workspaces.slice(0, lastOfRepo + 1), workspace, ...this.workspaces.slice(lastOfRepo + 1)]
+        : [...this.workspaces, workspace];
     if (opts?.activate !== false) {
       this.activeWorkspaceId = wsId;
     }

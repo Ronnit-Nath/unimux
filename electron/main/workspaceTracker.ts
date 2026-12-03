@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import fs from 'node:fs';
 import { promisify } from 'node:util';
 import type { GitStatusInfo, WorkspaceMetadata } from '../../src/shared/types';
+import { repoRootFromCommonDir } from './worktreeManager';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +42,28 @@ export function parseGitStatusPorcelain(output: string): GitStatusInfo | undefin
   return { branch, dirty, ahead, behind };
 }
 
+/** D1: folder -> its repo's main worktree. A folder's repo doesn't change, so it's asked once. */
+const repoRootCache = new Map<string, string>();
+const REPO_ROOT_CACHE_MAX = 500;
+
+async function getRepoRoot(cwd: string): Promise<string | undefined> {
+  const cached = repoRootCache.get(cwd);
+  if (cached) return cached;
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd,
+      timeout: 2500,
+      windowsHide: true,
+    });
+    const root = repoRootFromCommonDir(stdout);
+    if (repoRootCache.size >= REPO_ROOT_CACHE_MAX) repoRootCache.clear();
+    repoRootCache.set(cwd, root);
+    return root;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getGitStatus(cwd: string): Promise<GitStatusInfo | undefined> {
   if (!cwd || !fs.existsSync(cwd)) return undefined;
   try {
@@ -49,7 +72,10 @@ export async function getGitStatus(cwd: string): Promise<GitStatusInfo | undefin
       timeout: 2500,
       windowsHide: true,
     });
-    return parseGitStatusPorcelain(stdout);
+    const status = parseGitStatusPorcelain(stdout);
+    if (!status) return undefined;
+    const repoRoot = await getRepoRoot(cwd);
+    return repoRoot ? { ...status, repoRoot } : status;
   } catch {
     return undefined;
   }

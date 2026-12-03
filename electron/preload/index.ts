@@ -8,6 +8,7 @@ import type {
   PaneState,
   SplitOrientation,
   Surface,
+  WorktreeAgent,
 } from '../../src/shared/types';
 
 export interface UnimuxApi {
@@ -80,6 +81,25 @@ export interface UnimuxApi {
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   triggerTestNotification: () => Promise<void>;
+
+  // D1: New Agent + Worktree
+  /** `git worktree add`, a new workspace in it, and the agent started there. Rejects with git's reason. */
+  createWorktreeAgent: (opts: {
+    repoPath: string;
+    branch: string;
+    agent: WorktreeAgent;
+  }) => Promise<{ workspaceId: string; surfaceId: string; path: string }>;
+  /** The worktree's uncommitted / unpushed work, or null when the workspace has no worktree. */
+  worktreeStatus: (
+    workspaceId: string,
+  ) => Promise<{ exists: boolean; dirty: number; unpushed: number; path: string; branch: string } | null>;
+  /** Close a worktree workspace, keeping or removing its worktree (the branch is always kept). */
+  closeWorktreeWorkspace: (
+    workspaceId: string,
+    opts: { remove: boolean; force: boolean },
+  ) => Promise<{ closed: boolean; removed: boolean; error?: string }>;
+  /** A folder picker; null when cancelled. */
+  pickFolder: (defaultPath?: string) => Promise<string | null>;
 
   // Settings
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
@@ -175,6 +195,11 @@ const api: UnimuxApi = {
   markNotificationRead: (notificationId) => ipcRenderer.invoke('mux:mark-notification-read', notificationId),
   markAllNotificationsRead: () => ipcRenderer.invoke('mux:mark-all-read'),
   triggerTestNotification: () => ipcRenderer.invoke('mux:test-notify'),
+
+  createWorktreeAgent: (opts) => ipcRenderer.invoke('worktree:create', opts),
+  worktreeStatus: (workspaceId) => ipcRenderer.invoke('worktree:status', workspaceId),
+  closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
+  pickFolder: (defaultPath) => ipcRenderer.invoke('sys:pick-folder', defaultPath),
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
   setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),

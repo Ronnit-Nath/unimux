@@ -7,6 +7,10 @@ export interface UiOverlayState {
   notificationsOpen: boolean;
   settingsOpen: boolean;
   shortcutsOpen: boolean;
+  /** D1: the New Agent + Worktree dialog (Ctrl+Shift+N). */
+  newAgentOpen: boolean;
+  /** D1: the worktree workspace whose close asks keep or remove. */
+  closeWorktreeId: string | null;
   findTerminalSurfaceId: string | null;
 }
 
@@ -18,6 +22,8 @@ interface MuxStore extends UiOverlayState {
   setNotificationsOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
+  setNewAgentOpen: (open: boolean) => void;
+  setCloseWorktreeId: (workspaceId: string | null) => void;
   setFindTerminalSurfaceId: (surfaceId: string | null) => void;
   closeAllOverlays: () => void;
 }
@@ -29,6 +35,8 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   notificationsOpen: false,
   settingsOpen: false,
   shortcutsOpen: false,
+  newAgentOpen: false,
+  closeWorktreeId: null,
   findTerminalSurfaceId: null,
 
   setSnapshot: (incoming) => {
@@ -50,6 +58,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       notificationsOpen: false,
       settingsOpen: false,
       shortcutsOpen: false,
+      newAgentOpen: false,
     }),
   setNotificationsOpen: (open) =>
     set({
@@ -57,6 +66,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       commandPaletteOpen: false,
       settingsOpen: false,
       shortcutsOpen: false,
+      newAgentOpen: false,
     }),
   setSettingsOpen: (open) =>
     set({
@@ -64,6 +74,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       commandPaletteOpen: false,
       notificationsOpen: false,
       shortcutsOpen: false,
+      newAgentOpen: false,
     }),
   setShortcutsOpen: (open) =>
     set({
@@ -71,7 +82,17 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       commandPaletteOpen: false,
       notificationsOpen: false,
       settingsOpen: false,
+      newAgentOpen: false,
     }),
+  setNewAgentOpen: (open) =>
+    set({
+      newAgentOpen: open,
+      commandPaletteOpen: false,
+      notificationsOpen: false,
+      settingsOpen: false,
+      shortcutsOpen: false,
+    }),
+  setCloseWorktreeId: (workspaceId) => set({ closeWorktreeId: workspaceId }),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   closeAllOverlays: () =>
     set({
@@ -79,6 +100,8 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       notificationsOpen: false,
       settingsOpen: false,
       shortcutsOpen: false,
+      newAgentOpen: false,
+      closeWorktreeId: null,
       findTerminalSurfaceId: null,
     }),
 }));

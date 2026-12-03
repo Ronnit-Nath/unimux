@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeShortcutOverrides } from '../../src/shared/shortcuts';
 import { DEFAULT_SETTINGS } from '../../src/shared/themes';
-import type { AppSettings, LayoutNode, Surface, TerminalSurface, Workspace } from '../../src/shared/types';
+import type { AppSettings, LayoutNode, Surface, TerminalSurface, Workspace, WorktreeInfo } from '../../src/shared/types';
+import { isWorktreeAgent } from '../../src/shared/worktrees';
 
 export interface PersistedSession {
   version: number;
@@ -94,13 +95,16 @@ export class SessionStore {
         if (!ws || typeof ws.id !== 'string' || !ws.root || !isValidLayoutNode(ws.root, validSurfaces)) {
           continue;
         }
-        validWorkspaces.push({
+        const restoredWs: Workspace = {
           ...ws,
           unreadCount: 0,
           statuses: ws.statuses ?? {},
           progress: null,
           logs: Array.isArray(ws.logs) ? ws.logs.slice(-50) : [],
-        });
+        };
+        // D1: only a well-formed worktree record (it decides what a close may remove).
+        if (!isValidWorktreeInfo(ws.worktree)) delete restoredWs.worktree;
+        validWorkspaces.push(restoredWs);
       }
 
       if (validWorkspaces.length === 0) return null;
@@ -140,6 +144,18 @@ function restoredAgentOffer(saved: TerminalSurface): TerminalSurface['restoredAg
   const name = live ?? pending?.agentName;
   if (typeof name !== 'string' || !/^[\w.@+-]{1,64}$/.test(name)) return undefined;
   return live ? { agentName: name, savedAt: Date.now() } : { agentName: name, savedAt: Number(pending?.savedAt) || 0 };
+}
+
+function isValidWorktreeInfo(v: unknown): v is WorktreeInfo {
+  if (!v || typeof v !== 'object') return false;
+  const w = v as Record<string, unknown>;
+  return (
+    typeof w.repoRoot === 'string' &&
+    typeof w.path === 'string' &&
+    typeof w.branch === 'string' &&
+    (w.baseBranch === undefined || typeof w.baseBranch === 'string') &&
+    isWorktreeAgent(w.agent)
+  );
 }
 
 function isValidLayoutNode(node: LayoutNode, surfaces: Record<string, Surface>): boolean {

@@ -566,6 +566,16 @@ function registerIpcHandlers(): void {
   ipcOn('sys:open-external', (url: string) => {
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
   });
+  // D1: the New Agent dialog's Browse button.
+  ipcHandle('sys:pick-folder', async (defaultPath?: string) => {
+    const options: Electron.OpenDialogOptions = {
+      title: 'Pick a git repo',
+      properties: ['openDirectory'],
+      ...(defaultPath ? { defaultPath } : {}),
+    };
+    const res = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    return res.canceled ? null : (res.filePaths[0] ?? null);
+  });
   ipcOn('sys:webview-devtools', (wcId: number) => {
     const wc = webContents.fromId(wcId);
     // Only browser panes, never the app window itself.

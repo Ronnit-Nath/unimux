@@ -251,6 +251,20 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'mux:test-notify': [],
   // Fields are filtered and clamped by sanitizeSettingsPatch.
   'mux:update-settings': [req(isRecord)],
+  // D1: the host checks the branch name and that the folder is a repo.
+  'worktree:create': [
+    req(
+      shape({
+        repoPath: req(str(4096)),
+        branch: req(str(200)),
+        agent: req(oneOf('claude', 'codex', 'shell')),
+      }),
+    ),
+  ],
+  'worktree:status': [id],
+  'worktree:close-workspace': [id, req(shape({ remove: req(bool), force: req(bool) }))],
+  // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
+  'sys:pick-folder': [opt(str(4096))],
   'shortcuts:set-recording': [req(bool)],
   'agents:hook-status': [],
   'agents:hook-preview': [req(oneOf('claude', 'codex')), req(oneOf('install', 'uninstall'))],

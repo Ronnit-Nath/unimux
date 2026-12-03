@@ -1,8 +1,9 @@
-import type { AppSettings, FocusDirection, PaneState, SplitOrientation } from '../../src/shared/types';
+import type { AppSettings, FocusDirection, PaneState, SplitOrientation, WorktreeAgent } from '../../src/shared/types';
 import type { HostCore } from './hostCore';
 import { sanitizeRendererSurfacePatch } from '../main/muxState';
 import { restartSurface } from '../main/restartSurface';
 import type { ControlConnection } from '../main/controlServer';
+import { closeWorktreeWorkspace, createWorktreeAgent, worktreeWorkspaceStatus } from './worktreeActions';
 
 export { HOST_METHOD_NAMES } from './methodNames';
 
@@ -104,6 +105,13 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
       if (mux.getSettings().desktopNotifications) core.toast(item.title, item.body);
     },
     'mux:update-settings': (_c, patch: Partial<AppSettings>) => core.applySettings(patch),
+
+    // D1: New Agent + Worktree, and closing such a workspace (keep or remove the worktree).
+    'worktree:create': (_c, opts: { repoPath: string; branch: string; agent: WorktreeAgent }) =>
+      createWorktreeAgent(core.worktreeDeps(), opts),
+    'worktree:status': (_c, workspaceId: string) => worktreeWorkspaceStatus(core.worktreeDeps(), workspaceId),
+    'worktree:close-workspace': (_c, workspaceId: string, opts: { remove: boolean; force: boolean }) =>
+      closeWorktreeWorkspace(core.worktreeDeps(), workspaceId, opts),
 
     'client:focus': (conn, focused: boolean) => {
       hub.setFocused(conn, focused);

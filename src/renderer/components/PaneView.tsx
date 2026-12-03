@@ -13,6 +13,7 @@ import {
 import type { PaneNode, Surface } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+import { requestClosePane, requestCloseSurface } from '@renderer/services/closeActions';
 import { BrowserSurfaceView } from './BrowserSurface';
 import { ExitBar } from './ExitBar';
 import { StateGlyph, stateLabel } from './StateGlyph';
@@ -133,7 +134,7 @@ export const PaneView: React.FC<Props> = ({
                   if (e.button === 1) {
                     e.preventDefault();
                     e.stopPropagation();
-                    void window.unimux.closeSurface(surf.id);
+                    requestCloseSurface(surf.id);
                   }
                 }}
                 onDoubleClick={(e) => {
@@ -233,7 +234,7 @@ export const PaneView: React.FC<Props> = ({
                     style={{ padding: 2, marginLeft: 1 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      void window.unimux.closeSurface(surf.id);
+                      requestCloseSurface(surf.id);
                     }}
                   >
                     <X size={11} />
@@ -338,7 +339,7 @@ export const PaneView: React.FC<Props> = ({
               title="Close Pane"
               onClick={(e) => {
                 e.stopPropagation();
-                void window.unimux.closePane(workspaceId, pane.id);
+                requestClosePane(workspaceId, pane.id);
               }}
             >
               <X size={13} />

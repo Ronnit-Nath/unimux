@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { RotateCcw, Play, X } from 'lucide-react';
 import { exitBarModel } from '@shared/exitBar';
 import type { TerminalSurface } from '@shared/types';
+import { requestCloseSurface } from '@renderer/services/closeActions';
 
 /**
  * B4: shown under a terminal whose process (or agent) has exited. The pane and its output stay;
@@ -88,7 +89,7 @@ export const ExitBar: React.FC<{ surface: TerminalSurface }> = ({ surface }) => 
           data-action="close"
           className="icon-btn"
           title="Close this tab"
-          onClick={() => void window.unimux.closeSurface(surface.id)}
+          onClick={() => requestCloseSurface(surface.id)}
           style={barButton}
         >
           <X size={12} /> Close

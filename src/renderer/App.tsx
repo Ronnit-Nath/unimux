@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { findPane } from '@shared/splitTree';
 import { CommandPalette } from './components/CommandPalette';
+import { NewAgentDialog } from './components/NewAgentDialog';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { StatusBar } from './components/StatusBar';
@@ -8,6 +9,8 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { WorkspaceView } from './components/WorkspaceView';
+import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
+import { requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
 import { useMuxStore } from './store/useMuxStore';
 
@@ -113,6 +116,8 @@ export const App: React.FC = () => {
         void window.unimux.splitPane({ orientation: 'down' });
       } else if (action === 'new-workspace') {
         void window.unimux.createWorkspace();
+      } else if (action === 'new-agent-worktree') {
+        state.setNewAgentOpen(!state.newAgentOpen);
       } else if (action === 'new-surface') {
         void window.unimux.createSurfaceInPane({ surfaceType: 'terminal' });
       } else if (action === 'new-browser') {
@@ -123,7 +128,7 @@ export const App: React.FC = () => {
         });
       } else if (action === 'close-surface') {
         if (activePane) {
-          void window.unimux.closeSurface(activePane.activeSurfaceId);
+          requestCloseSurface(activePane.activeSurfaceId);
         }
       } else if (action === 'next-surface') {
         void window.unimux.cycleSurface(1);
@@ -202,6 +207,8 @@ export const App: React.FC = () => {
       <NotificationDrawer />
       <SettingsModal />
       <ShortcutsModal />
+      <NewAgentDialog />
+      <WorktreeCloseDialog />
     </div>
   );
 };

@@ -59,6 +59,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
 
   // Workspaces
   { action: 'new-workspace', label: 'New Workspace', group: 'Workspaces', scope: 'app', defaults: ['Ctrl+N'] },
+  { action: 'new-agent-worktree', label: 'New Agent + Worktree', group: 'Workspaces', scope: 'app', defaults: ['Ctrl+Shift+N'] },
   { action: 'next-workspace', label: 'Next Workspace', group: 'Workspaces', scope: 'app', defaults: ['Ctrl+Shift+]'] },
   { action: 'prev-workspace', label: 'Previous Workspace', group: 'Workspaces', scope: 'app', defaults: ['Ctrl+Shift+['] },
   ...workspaceDefs,

@@ -29,6 +29,7 @@ import { ProcessSnapshotter, collectWorkspaceMetadata, shouldPollProcessTree, ty
 import { createAppMethods } from './appMethods';
 import { HOST_METHOD_NAMES } from './methodNames';
 import { ClientHub } from './clientHub';
+import { typeCommandAtPrompt, type WorktreeActionDeps } from './worktreeActions';
 import { acquireHostLock, HostAlreadyRunningError } from './hostLock';
 
 export interface HostCoreOptions {
@@ -257,6 +258,27 @@ export class HostCore extends EventEmitter {
     }
     if (enabled()) this.scrollback.retain(new Set(ids));
     else this.scrollback.clear();
+  }
+
+  /** D1: what New Agent + Worktree and closing a worktree workspace need from the host. */
+  worktreeDeps(): WorktreeActionDeps {
+    return {
+      mux: this.mux,
+      killSurface: (sid) => this.pty.kill(sid),
+      typeAtPrompt: (sid, command) =>
+        typeCommandAtPrompt(
+          {
+            phase: () => {
+              const s = this.mux.getSurface(sid);
+              return s?.type === 'terminal' ? s.shell?.phase : undefined;
+            },
+            waitForPrompt: () => this.waitForPrompt(sid, 8000),
+            write: (data) => this.pty.write(sid, data),
+          },
+          command,
+        ),
+      log: (message) => this.log(message),
+    };
   }
 
   /** Resolves when `surfaceId`'s shell reports its prompt (shell integration), or after `ms`. */
