@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import { FLEET_FILTERS, fleetCounts, fleetEntries, gitBadges, type FleetEntry, type FleetFilter } from '@shared/fleet';
 import { formatDuration } from '@shared/paneStates';
@@ -30,7 +30,23 @@ const Fleet: React.FC = () => {
   const setOpen = useMuxStore((s) => s.setFleetOpen);
   const [filter, setFilter] = useState<FleetFilter>('all');
   const gridRef = useRef<HTMLDivElement | null>(null);
+  /** The card that last had the focus, and where it was. */
+  const lastFocus = useRef<{ id: string; index: number } | null>(null);
   const now = useNow(5000);
+
+  // A snapshot can move the focused card (its agent changed state: the grid re-sorts, and moving
+  // a DOM node blurs it) or remove it (its pane closed). Focus would then fall to <body>, where
+  // Esc and the arrow keys reach nothing: put it back on that card, or the one in its place.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    const dialog = grid?.closest<HTMLElement>('[role="dialog"]');
+    const last = lastFocus.current;
+    if (!grid || !dialog || !last || dialog.contains(document.activeElement)) return;
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>('[data-fleet-card]'));
+    const target = cards.find((c) => c.dataset.fleetCard === last.id) ?? cards[Math.min(last.index, cards.length - 1)] ?? dialog;
+    target.focus();
+  });
+
   if (!snapshot) return null;
 
   const entries = fleetEntries(snapshot, filter);
@@ -41,17 +57,19 @@ const Fleet: React.FC = () => {
     setOpen(false);
   };
 
-  /** Arrow keys walk the cards in their order (left/up back, right/down on). */
+  /** Left/right walk the cards in order; up/down move a whole row (cards on the first row = columns). */
   const onGridKeyDown = (e: React.KeyboardEvent) => {
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (!step) return;
     const cards = Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-fleet-card]') ?? []);
+    if (cards.length === 0) return;
+    const columns = Math.max(1, cards.filter((c) => c.offsetTop === cards[0].offsetTop).length);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[e.key];
+    if (!step) return;
+    e.preventDefault();
     const idx = cards.indexOf(document.activeElement as HTMLElement);
-    const next = cards[Math.max(0, Math.min(cards.length - 1, idx + step))];
-    if (next) {
-      e.preventDefault();
-      next.focus();
-    }
+    const nextIdx = idx + step;
+    // Up/down stop at the edge (nothing above or below); left/right stop at the ends.
+    const next = Math.abs(step) > 1 ? cards[nextIdx] : cards[Math.max(0, Math.min(cards.length - 1, nextIdx))];
+    next?.focus();
   };
 
   return (
@@ -78,7 +96,7 @@ const Fleet: React.FC = () => {
       </div>
       <div
         ref={gridRef}
-        role="list"
+        role="group"
         aria-label="Agents"
         onKeyDown={onGridKeyDown}
         style={{
@@ -103,33 +121,44 @@ const Fleet: React.FC = () => {
             )}
           </div>
         ) : (
-          entries.map((entry, i) => <FleetCard key={entry.surface.id} entry={entry} now={now} autoFocus={i === 0} onJump={jump} />)
+          entries.map((entry, i) => (
+            <FleetCard
+              key={entry.surface.id}
+              entry={entry}
+              now={now}
+              autoFocus={i === 0}
+              onJump={jump}
+              onFocus={() => (lastFocus.current = { id: entry.surface.id, index: i })}
+            />
+          ))
         )}
       </div>
     </Modal>
   );
 };
 
-const FleetCard: React.FC<{ entry: FleetEntry; now: number; autoFocus: boolean; onJump: (surfaceId: string) => void }> = ({
-  entry,
-  now,
-  autoFocus,
-  onJump,
-}) => {
+const FleetCard: React.FC<{
+  entry: FleetEntry;
+  now: number;
+  autoFocus: boolean;
+  onJump: (surfaceId: string) => void;
+  onFocus: () => void;
+}> = ({ entry, now, autoFocus, onJump, onFocus }) => {
   const { surface, workspace, state } = entry;
   const badges = gitBadges(entry.git, workspace.worktree?.baseBranch);
   const meta = [workspace.customTitle ?? workspace.title, entry.agentName ?? 'agent', formatDuration(now - entry.since)].join(' · ');
   return (
     <div
-      role="listitem"
+      role="button"
       tabIndex={0}
       className="agent-card fleet-card"
       data-fleet-card={surface.id}
       data-state={state}
       data-autofocus={autoFocus ? true : undefined}
+      onFocus={onFocus}
       onClick={() => onJump(surface.id)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onJump(surface.id);
         }

@@ -159,3 +159,60 @@ describe('D2: fleet view', () => {
     expect(document.querySelector('[data-fleet-empty]')!.textContent).toMatch(/unimux status/);
   });
 });
+
+describe('D2 fixes: the fleet keeps the keyboard', () => {
+  const focusedCard = () => (document.activeElement as HTMLElement | null)?.dataset?.fleetCard;
+
+  it('a card that moves (its agent changed state) keeps the focus, so Esc and the arrows still work', () => {
+    render();
+    act(() => useMuxStore.getState().setFleetOpen(true));
+    key('ArrowRight');
+    expect(focusedCard()).toBe('r');
+    // Re-sorting moves the card's DOM node, which blurs it in Chromium.
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() =>
+      useMuxStore.getState().setSnapshot(snapshot([term('r', 'waiting', NOW - 90_000), term('w', 'waiting', NOW - 30_000), term('i', 'idle'), term('sh')])),
+    );
+    expect(cards().map((c) => c.dataset.fleetCard)).toEqual(['r', 'w', 'i']);
+    expect(focusedCard()).toBe('r');
+    key('Escape');
+    expect(useMuxStore.getState().fleetOpen).toBe(false);
+  });
+
+  it("a card that disappears (its pane closed) hands the focus to the one in its place", () => {
+    render();
+    act(() => useMuxStore.getState().setFleetOpen(true));
+    key('ArrowRight');
+    expect(focusedCard()).toBe('r');
+    act(() => useMuxStore.getState().setSnapshot(snapshot([term('w', 'waiting', NOW - 30_000), term('i', 'idle'), term('sh')])));
+    expect(focusedCard()).toBe('i');
+    key('Escape');
+    expect(useMuxStore.getState().fleetOpen).toBe(false);
+  });
+
+  it('ArrowUp/ArrowDown move a whole row in the grid', () => {
+    const many = ['a', 'b', 'c', 'd', 'e'].map((id, i) => term(id, 'running', NOW - (10 - i) * 1000));
+    useMuxStore.getState().setSnapshot(snapshot(many));
+    render();
+    act(() => useMuxStore.getState().setFleetOpen(true));
+    // Three columns: a b c / d e.
+    cards().forEach((c, i) => Object.defineProperty(c, 'offsetTop', { configurable: true, get: () => Math.floor(i / 3) * 100 }));
+    expect(focusedCard()).toBe('a');
+    key('ArrowDown');
+    expect(focusedCard()).toBe('d');
+    key('ArrowRight');
+    key('ArrowUp');
+    expect(focusedCard()).toBe('b');
+    key('ArrowRight');
+    key('ArrowDown'); // nothing below c: stays
+    expect(focusedCard()).toBe('c');
+  });
+
+  it('cards are buttons: announced as such, and Space jumps like Enter', () => {
+    render();
+    act(() => useMuxStore.getState().setFleetOpen(true));
+    expect(cards().every((c) => c.getAttribute('role') === 'button')).toBe(true);
+    key(' ');
+    expect(selectSurface).toHaveBeenCalledWith('w');
+  });
+});
