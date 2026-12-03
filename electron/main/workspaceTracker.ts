@@ -64,7 +64,23 @@ async function getRepoRoot(cwd: string): Promise<string | undefined> {
   }
 }
 
-export async function getGitStatus(cwd: string): Promise<GitStatusInfo | undefined> {
+/** D2: commits on HEAD that `baseBranch` doesn't have, or undefined when that branch is gone. */
+async function getAheadOfBase(cwd: string, baseBranch: string): Promise<number | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', ['rev-list', '--count', `refs/heads/${baseBranch}..HEAD`], {
+      cwd,
+      timeout: 2500,
+      windowsHide: true,
+    });
+    const n = Number(stdout.trim());
+    return Number.isFinite(n) ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `baseBranch` (worktree workspaces, D1): also count the commits it doesn't have (D2). */
+export async function getGitStatus(cwd: string, baseBranch?: string): Promise<GitStatusInfo | undefined> {
   if (!cwd || !fs.existsSync(cwd)) return undefined;
   try {
     const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1', '-b'], {
@@ -74,8 +90,15 @@ export async function getGitStatus(cwd: string): Promise<GitStatusInfo | undefin
     });
     const status = parseGitStatusPorcelain(stdout);
     if (!status) return undefined;
-    const repoRoot = await getRepoRoot(cwd);
-    return repoRoot ? { ...status, repoRoot } : status;
+    const [repoRoot, aheadOfBase] = await Promise.all([
+      getRepoRoot(cwd),
+      baseBranch ? getAheadOfBase(cwd, baseBranch) : Promise.resolve(undefined),
+    ]);
+    return {
+      ...status,
+      ...(repoRoot ? { repoRoot } : {}),
+      ...(aheadOfBase !== undefined ? { aheadOfBase } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -452,16 +475,18 @@ function collectDescendantPids(rootPids: number[], entries: ProcessEntry[]): { p
 }
 
 export async function collectWorkspaceMetadata(
-  workspaces: Array<{ id: string; cwd: string; surfaces: Array<{ surfaceId: string; pid: number }> }>,
+  workspaces: Array<{ id: string; cwd: string; baseBranch?: string; surfaces: Array<{ surfaceId: string; pid: number }> }>,
   procEntries: ProcessEntry[],
   agentNames: readonly string[] = [],
 ): Promise<Record<string, WorkspaceMetadata>> {
-  const uniqueCwds = Array.from(new Set(workspaces.map((w) => w.cwd).filter(Boolean)));
+  // One git status per folder (and base branch, for D1 worktree workspaces).
+  const gitKey = (w: { cwd: string; baseBranch?: string }) => `${w.cwd}\0${w.baseBranch ?? ''}`;
+  const unique = new Map(workspaces.filter((w) => w.cwd).map((w) => [gitKey(w), w]));
   const gitByCwd = new Map<string, GitStatusInfo | undefined>();
 
   await Promise.all(
-    uniqueCwds.map(async (cwd) => {
-      gitByCwd.set(cwd, await getGitStatus(cwd));
+    Array.from(unique, async ([key, w]) => {
+      gitByCwd.set(key, await getGitStatus(w.cwd, w.baseBranch));
     }),
   );
 
@@ -488,7 +513,7 @@ export async function collectWorkspaceMetadata(
       if (agent) agents[s.surfaceId] = agent;
     }
     result[ws.id] = {
-      git: gitByCwd.get(ws.cwd),
+      git: gitByCwd.get(gitKey(ws)),
       ports: Array.from(portSet).sort((a, b) => a - b),
       activeProcess: leafName,
       ...(Object.keys(foreground).length > 0 ? { foreground } : {}),

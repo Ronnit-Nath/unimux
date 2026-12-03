@@ -4,6 +4,7 @@ import {
   Columns2,
   FolderPlus,
   GitBranchPlus,
+  LayoutGrid,
   Globe,
   HelpCircle,
   Maximize2,
@@ -37,6 +38,7 @@ export const CommandPalette: React.FC = () => {
   const setShortcutsOpen = useMuxStore((s) => s.setShortcutsOpen);
   const setNotificationsOpen = useMuxStore((s) => s.setNotificationsOpen);
   const setNewAgentOpen = useMuxStore((s) => s.setNewAgentOpen);
+  const setFleetOpen = useMuxStore((s) => s.setFleetOpen);
 
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -64,6 +66,14 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('new-workspace'),
         icon: <FolderPlus size={14} />,
         run: () => void window.unimux.createWorkspace(),
+      },
+      {
+        id: 'fleet-view',
+        label: 'Fleet View: All Agents',
+        category: 'Agents',
+        shortcut: hint('fleet-view'),
+        icon: <LayoutGrid size={14} />,
+        run: () => setFleetOpen(true),
       },
       {
         id: 'new-agent-worktree',
@@ -221,7 +231,7 @@ export const CommandPalette: React.FC = () => {
     }
 
     return base;
-  }, [snapshot, setNotificationsOpen, setSettingsOpen, setShortcutsOpen, setNewAgentOpen]);
+  }, [snapshot, setNotificationsOpen, setSettingsOpen, setShortcutsOpen, setNewAgentOpen, setFleetOpen]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -414,6 +414,8 @@ export class HostCore extends EventEmitter {
         const workspaces = this.mux.getWorkspaces().map((ws) => ({
           id: ws.id,
           cwd: ws.cwd,
+          // D2: a worktree workspace also counts the commits its base branch doesn't have.
+          ...(ws.worktree?.baseBranch ? { baseBranch: ws.worktree.baseBranch } : {}),
           surfaces: this.pty.getSurfacePids(collectSurfaceIds(ws.root)),
         }));
         // Shells idle at their prompt have nothing in front: refresh the process table rarely.

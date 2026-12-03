@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { findPane } from '@shared/splitTree';
 import { CommandPalette } from './components/CommandPalette';
+import { FleetView } from './components/FleetView';
 import { NewAgentDialog } from './components/NewAgentDialog';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { SettingsModal } from './components/SettingsModal';
@@ -94,6 +95,8 @@ export const App: React.FC = () => {
         state.setShortcutsOpen(!state.shortcutsOpen);
       } else if (action === 'jump-unread') {
         void window.unimux.jumpToLatestUnread();
+      } else if (action === 'fleet-view') {
+        state.setFleetOpen(!state.fleetOpen);
       } else if (action === 'jump-waiting') {
         void window.unimux.focusNextInState('waiting');
       } else if (action === 'toggle-zoom') {
@@ -208,6 +211,7 @@ export const App: React.FC = () => {
       <SettingsModal />
       <ShortcutsModal />
       <NewAgentDialog />
+      <FleetView />
       <WorktreeCloseDialog />
     </div>
   );

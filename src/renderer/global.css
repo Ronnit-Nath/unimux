@@ -483,3 +483,56 @@ body,
   text-transform: uppercase;
   color: var(--text-secondary);
 }
+
+/* ---- D2 fleet view ---- */
+.fleet-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fleet-filter[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.fleet-filter-count {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fleet-filter[data-state="waiting"] .fleet-filter-count { color: var(--warning); }
+.fleet-filter[data-state="running"] .fleet-filter-count { color: var(--success); }
+.fleet-filter[data-state="error"] .fleet-filter-count { color: var(--danger); }
+
+.fleet-card {
+  cursor: pointer;
+  outline: none;
+}
+
+.fleet-card:focus-visible {
+  border-color: var(--accent);
+}
+
+.fleet-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  color: var(--text-secondary);
+}
+
+.fleet-badge[data-badge="dirty"] { color: var(--warning); }
+.fleet-badge[data-badge="ahead"],
+.fleet-badge[data-badge="base"] { color: var(--success); }

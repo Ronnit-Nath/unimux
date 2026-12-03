@@ -213,7 +213,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - The sidebar groups workspaces by repo.
   - On close: keep or remove the worktree, with a warning if it's dirty or unpushed.
 
-- [ ] **D2. Fleet view (`Ctrl+Shift+A`)**
+- [x] **D2. Fleet view (`Ctrl+Shift+A`)**
   - A grid of every agent across workspaces: state, last message, branch, dirty/ahead status and time in its current state.
   - Click to jump. Filter by state. Waiting agents sort first.
 

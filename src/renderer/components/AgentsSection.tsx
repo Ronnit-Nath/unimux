@@ -1,20 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { findPane } from '@shared/splitTree';
 import { agentEntries, formatDuration } from '@shared/paneStates';
 import type { TerminalSurface, Workspace } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+import { useNow } from '@renderer/hooks/useNow';
 import { StateGlyph, stateLabel } from './StateGlyph';
-
-/** Re-render every few seconds so "time in state" moves. */
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 /** B1: one card per agent of a workspace, shown under the active workspace in the sidebar. */
 export const AgentsSection: React.FC<{ workspace: Workspace }> = ({ workspace }) => {

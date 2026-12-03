@@ -131,6 +131,8 @@ export interface GitStatusInfo {
   behind: number;
   /** D1: the repo's main worktree folder (the same for all its worktrees), for grouping by repo. */
   repoRoot?: string;
+  /** D2: commits on a worktree branch that its base branch doesn't have (worktree workspaces only). */
+  aheadOfBase?: number;
 }
 
 export interface WorkspaceMetadata {

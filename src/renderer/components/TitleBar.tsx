@@ -159,9 +159,15 @@ export const TitleBar: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, paddingRight: 8 }}>
           <div className="tabular" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginRight: 8 }}>
             {agents.length > 0 && (
-              <span data-testid="agent-count" style={{ color: 'var(--text-secondary)' }}>
+              <button
+                type="button"
+                data-testid="agent-count"
+                className="state-count"
+                title={withHint('Fleet View', 'fleet-view')}
+                onClick={() => useMuxStore.getState().setFleetOpen(true)}
+              >
                 {agents.length} {agents.length === 1 ? 'agent' : 'agents'}
-              </span>
+              </button>
             )}
             {needYou > 0 && (
               <button
