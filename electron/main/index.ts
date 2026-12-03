@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -626,12 +627,22 @@ function registerIpcHandlers(): void {
     if (roots.some((r) => isInsideFolder(absPath, r))) throw new Error("A workspace's own folder can't be deleted here");
     await shell.trashItem(absPath);
   });
+  // E6: the pane menu's Open Folder in File Explorer. Folders only: openPath runs files.
+  ipcHandle('sys:open-path', async (absPath: string) => {
+    if (!path.isAbsolute(absPath) || !fs.statSync(absPath, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`Not a folder: ${absPath}`);
+    }
+    const err = await shell.openPath(absPath);
+    if (err) throw new Error(err);
+  });
   ipcOn('sys:reveal-path', (absPath: string) => {
     if (path.isAbsolute(absPath)) shell.showItemInFolder(absPath);
   });
   // E13/E6: the editor from Settings (default `code`), never through a shell that parses names.
   ipcHandle('sys:open-in-editor', (absPath: string, line?: number, col?: number) => {
     if (!path.isAbsolute(absPath)) throw new Error(`Not a full path: ${absPath}`);
+    // E6: a path printed by a program may not exist (any more): say so instead of an empty editor tab.
+    if (!fs.existsSync(absPath)) throw new Error(`File not found: ${absPath}`);
     openInEditor(snapshot?.settings.editorCommand ?? 'code', { path: absPath, line, col });
   });
   ipcOn('sys:webview-devtools', (wcId: number) => {

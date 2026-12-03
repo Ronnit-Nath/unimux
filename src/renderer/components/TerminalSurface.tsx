@@ -3,8 +3,12 @@ import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import type { TerminalSurface as TerminalSurfaceModel } from '@shared/types';
 import { terminalRegistry } from '@renderer/services/terminalRegistry';
 import { droppedPathsText, isFileDrag } from '@renderer/services/fileDrop';
+import { editorLabel } from '@shared/fileLinks';
+import { ipcErrorMessage } from '@renderer/services/ipcError';
 import { useMuxStore } from '@renderer/store/useMuxStore';
 import { useShortcutHint } from '@renderer/hooks/useShortcutHint';
+
+const reportError = (err: unknown) => useMuxStore.getState().showNotice(ipcErrorMessage(err));
 
 interface Props {
   surface: TerminalSurfaceModel;
@@ -27,6 +31,7 @@ export const TerminalSurfaceView: React.FC<Props> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const snapshot = useMuxStore((s) => s.snapshot);
   const theme = useMuxStore((s) => s.theme);
+  const editorCommand = useMuxStore((s) => s.snapshot?.settings.editorCommand ?? 'code');
   const findSurfaceId = useMuxStore((s) => s.findTerminalSurfaceId);
   const setFindSurfaceId = useMuxStore((s) => s.setFindTerminalSurfaceId);
   const { hint } = useShortcutHint();
@@ -253,6 +258,32 @@ export const TerminalSurfaceView: React.FC<Props> = ({
             label="Clear Buffer"
             onClick={() => {
               terminalRegistry.clearTerminal(surface.id);
+              setContextMenu(null);
+            }}
+          />
+          <div style={{ height: 1, background: 'var(--border)', margin: '3px 4px' }} />
+          {/* E6: the pane's folder. */}
+          <ContextMenuItem
+            label="Open Folder in File Explorer"
+            title={surface.cwd}
+            onClick={() => {
+              window.unimux.openPath(surface.cwd).catch(reportError);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label={`Open in ${editorLabel(editorCommand)}`}
+            title={surface.cwd}
+            onClick={() => {
+              window.unimux.openInEditor(surface.cwd).catch(reportError);
+              setContextMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            label="Copy Path"
+            title={surface.cwd}
+            onClick={() => {
+              void navigator.clipboard.writeText(surface.cwd);
               setContextMenu(null);
             }}
           />

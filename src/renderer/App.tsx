@@ -17,6 +17,8 @@ import { QuickReply } from './components/QuickReply';
 import { Notice } from './components/Notice';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
+import { ipcErrorMessage } from './services/ipcError';
+import { resolveLinkPath } from '@shared/fileLinks';
 import { requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
 import { useRestoreTerminalFocus } from './hooks/useRestoreTerminalFocus';
@@ -64,6 +66,14 @@ export const App: React.FC = () => {
     terminalRegistry.setWindowsPty(snapshot.windowsPty);
     terminalRegistry.updateSettingsAndTheme(snapshot.settings, theme);
     terminalRegistry.syncActiveSurfaces(new Set(Object.keys(snapshot.surfaces)));
+    // E6: Ctrl+click on src/a.ts:42 opens the file at that line in the editor from Settings.
+    terminalRegistry.setFileLinkHandler((surfaceId, link) => {
+      const surface = useMuxStore.getState().snapshot?.surfaces[surfaceId];
+      const cwd = surface?.type === 'terminal' ? surface.cwd : '';
+      window.unimux
+        .openInEditor(resolveLinkPath(link.path, cwd), link.line, link.col)
+        .catch((err: unknown) => useMuxStore.getState().showNotice(ipcErrorMessage(err)));
+    });
     terminalRegistry.setLinkHandler((url) => {
       if (snapshot.settings.openLinksInEmbeddedBrowser) {
         void window.unimux.splitPane({

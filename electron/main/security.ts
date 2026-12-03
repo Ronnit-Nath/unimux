@@ -289,6 +289,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'review:discard': [id],
   'sys:trash-item': [req(str(4096))],
   'sys:reveal-path': [req(str(4096))],
+  'sys:open-path': [req(str(4096))],
   'sys:open-in-editor': [req(str(4096)), opt(int(1, 10_000_000)), opt(int(1, 100_000))],
   // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
   'sys:pick-folder': [opt(str(4096)), opt(str(200))],

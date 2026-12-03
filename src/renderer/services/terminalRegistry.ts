@@ -2,6 +2,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { findFileLinks, type FileLink } from '@shared/fileLinks';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 import { buildShortcutMap, matchShortcut, type ShortcutMap } from '@shared/shortcuts';
@@ -42,6 +43,8 @@ class TerminalRegistry {
   /** ConPTY option from the host's snapshot: new terminals get it (see windowsPtyFor). */
   private windowsPty: WindowsPty | undefined;
   private onLinkClick: ((url: string, surfaceId: string) => void) | null = null;
+  /** E6: Ctrl+click on a file:line link. */
+  private onFileLink: ((surfaceId: string, link: FileLink) => void) | null = null;
   private shortcutMap: ShortcutMap = buildShortcutMap();
   private shortcutOverrides: AppSettings['shortcuts'] | undefined;
 
@@ -68,6 +71,10 @@ class TerminalRegistry {
 
   setLinkHandler(handler: (url: string, surfaceId: string) => void): void {
     this.onLinkClick = handler;
+  }
+
+  setFileLinkHandler(handler: (surfaceId: string, link: FileLink) => void): void {
+    this.onFileLink = handler;
   }
 
   getOrCreate(surface: TerminalSurface, settings: AppSettings, theme: ThemePalette): TerminalEntry {
@@ -113,6 +120,21 @@ class TerminalRegistry {
     terminal.loadAddon(unicodeAddon);
     terminal.unicode.activeVersion = '11';
     terminal.loadAddon(webLinksAddon);
+    // E6: file paths with a line number (src/a.ts:42:7) open in the editor on Ctrl+click.
+    terminal.registerLinkProvider?.({
+      provideLinks: (y, callback) => {
+        const text = terminal.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const links = findFileLinks(text).map((link) => ({
+          text: text.slice(link.start, link.end),
+          range: { start: { x: link.start + 1, y }, end: { x: link.end, y } },
+          decorations: { pointerCursor: true, underline: true },
+          activate: (event: MouseEvent) => {
+            if (event.ctrlKey || event.metaKey) this.onFileLink?.(surface.id, link);
+          },
+        }));
+        callback(links.length > 0 ? links : undefined);
+      },
+    });
 
     terminal.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
       if (ev.type !== 'keydown') return true;

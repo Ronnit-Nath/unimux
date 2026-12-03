@@ -155,6 +155,8 @@ export interface UnimuxApi {
   trashItem: (absPath: string) => Promise<void>;
   /** Shows the item selected in Windows File Explorer. */
   revealPath: (absPath: string) => void;
+  /** E6: opens a folder in Windows File Explorer (folders only). */
+  openPath: (absPath: string) => Promise<void>;
   /** Opens a file (at a line) or folder in the editor from Settings; rejects with why it couldn't. */
   openInEditor: (absPath: string, line?: number, col?: number) => Promise<void>;
   /** The path of a file dropped from Windows File Explorer ('' when it has none). */
@@ -287,6 +289,7 @@ const api: UnimuxApi = {
   trashItem: (absPath) => ipcRenderer.invoke('sys:trash-item', absPath),
   revealPath: (absPath) => ipcRenderer.send('sys:reveal-path', absPath),
   openInEditor: (absPath, line, col) => ipcRenderer.invoke('sys:open-in-editor', absPath, line, col),
+  openPath: (absPath) => ipcRenderer.invoke('sys:open-path', absPath),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file);

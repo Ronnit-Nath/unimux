@@ -252,7 +252,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
 - [ ] **E5. Search everywhere (`Ctrl+Shift+G`)**
   - Search every pane's scrollback (A4 screen models) across all workspaces. Results grouped by pane; Enter jumps to the line.
 
-- [ ] **E6. Smart links**
+- [x] **E6. Smart links**
   - Already exists: clickable URLs, with a setting for the embedded or system browser.
   - Detect file paths with line numbers in output (`src/a.ts:42:7`). Ctrl+click opens them in VS Code (`code -g`) or the configured editor.
   - Pane context menu: Open folder in Explorer, Open in VS Code, Copy path.
