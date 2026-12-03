@@ -257,7 +257,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Detect file paths with line numbers in output (`src/a.ts:42:7`). Ctrl+click opens them in VS Code (`code -g`) or the configured editor.
   - Pane context menu: Open folder in Explorer, Open in VS Code, Copy path.
 
-- [ ] **E7. Broadcast input**
+- [x] **E7. Broadcast input**
   - Select several panes and type into all of them at once, with a clear banner while it's on and Esc to stop.
   - Never includes panes you didn't select.
 

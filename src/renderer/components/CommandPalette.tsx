@@ -19,13 +19,16 @@ import {
   Settings,
   Terminal,
   RefreshCw,
+  Radio,
   FileJson,
   FileOutput,
 } from 'lucide-react';
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { findPane } from '@shared/splitTree';
 import { openRecipePicker, saveWorkspaceRecipe } from '@renderer/services/recipeActions';
+import { startBroadcastChoice } from '@renderer/services/broadcast';
 import { requestCloseFolder, requestCloseWorkspace } from '@renderer/services/closeActions';
 import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
 import { folderName } from '@shared/worktrees';
@@ -178,6 +181,17 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('open-settings'),
         icon: <Settings size={14} />,
         run: () => setSettingsOpen(true),
+      },
+      {
+        id: 'broadcast-input',
+        label: 'Broadcast Input… (type into several panes)',
+        category: 'Pane',
+        icon: <Radio size={14} />,
+        run: () => {
+          const ws = snapshot.workspaces.find((w) => w.id === snapshot.activeWorkspaceId);
+          const pane = ws ? findPane(ws.root, ws.focusedPaneId) : null;
+          startBroadcastChoice(pane?.activeSurfaceId);
+        },
       },
       {
         id: 'restart-host',

@@ -1171,3 +1171,42 @@ body,
 .port-offer-text { flex: 1; min-width: 0; }
 .port-offer code { font-family: var(--font-mono); color: var(--accent); }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* E7: broadcast input */
+.broadcast-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.broadcast-banner.on {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
+}
+.broadcast-banner svg { color: var(--accent); flex-shrink: 0; }
+.broadcast-text { flex: 1; min-width: 0; }
+.broadcast-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  padding: 0 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.broadcast-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--accent);
+  padding: 1px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  white-space: nowrap;
+}

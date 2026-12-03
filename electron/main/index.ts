@@ -254,7 +254,11 @@ function createWindow(): void {
 
   mainWindow.webContents.on('before-input-event', handleShortcutInput);
   // A renderer reload must never leave shortcuts switched off by an unfinished key recording.
-  mainWindow.webContents.on('did-finish-load', () => shortcutRouter.setRecording(false));
+  mainWindow.webContents.on('did-finish-load', () => {
+    shortcutRouter.setRecording(false);
+    // E7: a reloaded renderer has no broadcast on.
+    shortcutRouter.setBroadcast(false);
+  });
 
   // The app page never navigates (dropped files, injected links, ...).
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -626,6 +630,7 @@ function registerIpcHandlers(): void {
   ipcHandle('agents:hook-preview', (agent: HookAgent, action: HookAction) => hookInstaller().preview(agent, action));
   ipcHandle('agents:hook-apply', (agent: HookAgent, action: HookAction) => hookInstaller().apply(agent, action));
 
+  ipcOn('shortcuts:set-broadcast', (on: boolean) => shortcutRouter.setBroadcast(on));
   ipcOn('shortcuts:set-recording', (recording: unknown) => {
     shortcutRouter.setRecording(recording === true);
   });

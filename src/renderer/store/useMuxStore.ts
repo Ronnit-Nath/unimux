@@ -29,6 +29,8 @@ export interface UiOverlayState {
   hostRestartPrompt: 'updated' | 'manual' | null;
   /** E3: the recipe preview (Open Recipe) or the replace question (Save as Recipe). */
   recipeDialog: RecipeDialogState | null;
+  /** E7: broadcast input: the panes (terminal surfaces) chosen, and whether typing goes to all of them. */
+  broadcast: { phase: 'choosing' | 'on'; surfaceIds: string[] } | null;
 }
 
 export type RecipeDialogState = { mode: 'open'; folder: string } | { mode: 'replace'; workspaceId: string; message: string };
@@ -77,6 +79,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   findTerminalSurfaceId: null,
   hostRestartPrompt: null,
   recipeDialog: null,
+  broadcast: null,
 
   setSnapshot: (incoming) => {
     // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
@@ -90,6 +93,20 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       snapshot = { ...snapshot, settings: { ...snapshot.settings, shortcuts: prev } };
     }
     const theme = getThemeById(snapshot.settings.themeId);
+    // E7: a chosen pane that closed drops out of broadcast input; fewer than two left stops it.
+    const bc = get().broadcast;
+    if (bc) {
+      const left = bc.surfaceIds.filter((id) => snapshot.surfaces[id]?.type === 'terminal');
+      if (left.length !== bc.surfaceIds.length) {
+        if (bc.phase === 'on' && left.length < 2) {
+          set({ snapshot, theme, broadcast: null });
+          window.unimux?.setBroadcastActive?.(false);
+          return;
+        }
+        set({ snapshot, theme, broadcast: { ...bc, surfaceIds: left } });
+        return;
+      }
+    }
     set({ snapshot, theme });
   },
   setCommandPaletteOpen: (open) =>

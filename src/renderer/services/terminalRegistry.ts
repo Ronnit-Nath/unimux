@@ -11,6 +11,7 @@ import { terminalFontFamily } from '@shared/typography';
 import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 import type { WindowsPty } from '@shared/windowsPty';
 import { useMuxStore } from '../store/useMuxStore';
+import { routeTerminalInput } from './broadcast';
 
 /** E5: how far from the expected line a jump looks (new output pushes lines up; the window may lag a little). */
 const REVEAL_SEARCH_UP = 500;
@@ -51,6 +52,14 @@ class TerminalRegistry {
   /** E6: Ctrl+click on a file:line link. */
   private onFileLink: ((surfaceId: string, link: FileLink) => void) | null = null;
   private shortcutMap: ShortcutMap = buildShortcutMap();
+  /** E7: Esc is the stop-broadcast shortcut while broadcast is on (the same mode main uses). */
+  private broadcastOn = false;
+
+  setBroadcastMode(on: boolean): void {
+    if (on === this.broadcastOn) return;
+    this.broadcastOn = on;
+    this.shortcutMap = buildShortcutMap(this.shortcutOverrides ?? {}, { broadcast: on });
+  }
   private shortcutOverrides: AppSettings['shortcuts'] | undefined;
 
   constructor() {
@@ -194,9 +203,8 @@ class TerminalRegistry {
       }
     });
 
-    terminal.onData((data) => {
-      window.unimux.ptyWrite(surface.id, data);
-    });
+    // E7: while broadcast input is on, a chosen pane's input goes to every chosen pane.
+    terminal.onData((data) => routeTerminalInput(surface.id, data));
 
     const entry: TerminalEntry = {
       surfaceId: surface.id,
@@ -363,7 +371,7 @@ class TerminalRegistry {
     this.currentSettings = settings;
     if (settings.shortcuts !== this.shortcutOverrides) {
       this.shortcutOverrides = settings.shortcuts;
-      this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {});
+      this.shortcutMap = buildShortcutMap(settings.shortcuts ?? {}, { broadcast: this.broadcastOn });
     }
     for (const entry of this.entries.values()) {
       entry.terminal.options.fontFamily = terminalFontFamily(settings);

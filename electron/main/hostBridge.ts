@@ -7,6 +7,7 @@ import { HOST_METHOD_NAMES } from '../host/methodNames';
  */
 export const ELECTRON_LOCAL_CHANNELS = [
   'shortcuts:set-recording',
+  'shortcuts:set-broadcast',
   'agents:hook-status',
   'agents:hook-preview',
   'agents:hook-apply',

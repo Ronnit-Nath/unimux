@@ -19,6 +19,8 @@ import { Notice } from './components/Notice';
 import { PanelErrorBoundary } from './components/PanelErrorBoundary';
 import { HostUpdateDialog } from './components/HostUpdateDialog';
 import { RecipeDialog } from './components/RecipeDialog';
+import { BroadcastBanner } from './components/BroadcastBanner';
+import { stopBroadcast } from './services/broadcast';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
 import { ipcErrorMessage } from './services/ipcError';
@@ -59,6 +61,10 @@ export const App: React.FC = () => {
     root.style.setProperty('--wait-tint', theme.ui.waitTint);
     root.style.setProperty('--wait-line', theme.ui.waitLine);
   }, [theme]);
+
+  // E7: the terminals' key map has Esc = stop broadcast only while it's on.
+  const broadcastOn = useMuxStore((s) => s.broadcast?.phase === 'on');
+  useEffect(() => terminalRegistry.setBroadcastMode(broadcastOn), [broadcastOn]);
 
   const uiFont = snapshot?.settings.uiFont ?? 'default';
   useEffect(() => {
@@ -146,6 +152,8 @@ export const App: React.FC = () => {
         void window.unimux.createWorkspace();
       } else if (action === 'search-all') {
         state.setSearchAllOpen(!state.searchAllOpen);
+      } else if (action === 'stop-broadcast') {
+        stopBroadcast();
       } else if (action === 'toggle-explorer') {
         toggleExplorer();
       } else if (action === 'open-folder') {
@@ -228,15 +236,18 @@ export const App: React.FC = () => {
         <PanelErrorBoundary name="Sidebar" style={{ width: snapshot.settings.sidebarWidth, flexShrink: 0 }}>
           <Sidebar />
         </PanelErrorBoundary>
-        <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
-          {snapshot.workspaces.map((ws) => (
-            <WorkspaceView
-              key={ws.id}
-              workspace={ws}
-              isActiveWorkspace={ws.id === snapshot.activeWorkspaceId}
-            />
-          ))}
-        </main>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <BroadcastBanner />
+          <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
+            {snapshot.workspaces.map((ws) => (
+              <WorkspaceView
+                key={ws.id}
+                workspace={ws}
+                isActiveWorkspace={ws.id === snapshot.activeWorkspaceId}
+              />
+            ))}
+          </main>
+        </div>
       </div>
       <StatusBar />
 

@@ -19,7 +19,15 @@ export interface ShortcutDef {
   group: ShortcutGroup;
   scope: ShortcutScope;
   defaults: string[];
+  /**
+   * Only bound while this mode is on (E7: Esc stops broadcast input, and is the terminal's
+   * own Esc otherwise). Main and the renderer build the map with the same modes.
+   */
+  when?: ShortcutMode;
 }
+
+export type ShortcutMode = 'broadcast';
+export type ShortcutModes = Partial<Record<ShortcutMode, boolean>>;
 
 /** Per-action replacement key lists. An empty list unbinds the action. */
 export type ShortcutOverrides = Record<string, string[]>;
@@ -87,6 +95,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { action: 'clear-scrollback', label: 'Clear Scrollback', group: 'Terminal', scope: 'app', defaults: ['Ctrl+Shift+K'] },
   { action: 'copy', label: 'Copy Selection', group: 'Terminal', scope: 'terminal', defaults: ['Ctrl+Shift+C'] },
   { action: 'paste', label: 'Paste', group: 'Terminal', scope: 'terminal', defaults: ['Ctrl+Shift+V'] },
+  { action: 'stop-broadcast', label: 'Stop Broadcast Input (while on)', group: 'Terminal', scope: 'app', defaults: ['Escape'], when: 'broadcast' },
 ];
 
 const DEF_BY_ACTION = new Map(SHORTCUT_DEFS.map((d) => [d.action, d]));
@@ -231,13 +240,14 @@ export function effectiveChords(overrides: ShortcutOverrides = {}): Map<string, 
  * default added in an update never takes a key the user already uses); otherwise the first in
  * SHORTCUT_DEFS order wins. Settings still shows the clash (findConflicts).
  */
-export function buildShortcutMap(overrides: ShortcutOverrides = {}): ShortcutMap {
+export function buildShortcutMap(overrides: ShortcutOverrides = {}, modes: ShortcutModes = {}): ShortcutMap {
   const map: ShortcutMap = new Map();
   const chords = effectiveChords(overrides);
   const isOverridden = (def: ShortcutDef) => Object.prototype.hasOwnProperty.call(overrides, def.action);
   for (const userBound of [true, false]) {
     for (const def of SHORTCUT_DEFS) {
       if (isOverridden(def) !== userBound) continue;
+      if (def.when && !modes[def.when]) continue;
       for (const chord of chords.get(def.action) ?? []) {
         if (!map.has(chord)) map.set(chord, def);
       }

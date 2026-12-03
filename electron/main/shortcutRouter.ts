@@ -14,13 +14,23 @@ import {
 export class ShortcutRouter {
   private map: ShortcutMap;
   private recording = false;
+  private overrides: ShortcutOverrides;
+  private broadcast = false;
 
   constructor(overrides: ShortcutOverrides = {}) {
-    this.map = buildShortcutMap(sanitizeShortcutOverrides(overrides));
+    this.overrides = sanitizeShortcutOverrides(overrides);
+    this.map = buildShortcutMap(this.overrides);
   }
 
   setOverrides(overrides: ShortcutOverrides): void {
-    this.map = buildShortcutMap(sanitizeShortcutOverrides(overrides));
+    this.overrides = sanitizeShortcutOverrides(overrides);
+    this.map = buildShortcutMap(this.overrides, { broadcast: this.broadcast });
+  }
+
+  /** E7: while broadcast input is on, Esc stops it (the renderer's map has the same mode). */
+  setBroadcast(on: boolean): void {
+    this.broadcast = on;
+    this.map = buildShortcutMap(this.overrides, { broadcast: on });
   }
 
   /** While Settings records a new key, every key must reach the page instead of firing actions. */

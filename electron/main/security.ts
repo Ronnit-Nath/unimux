@@ -300,6 +300,7 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   // D1: a folder picker for the repo (Electron's dialog); the optional start folder.
   'sys:pick-folder': [opt(str(4096)), opt(str(200))],
   'shortcuts:set-recording': [req(bool)],
+  'shortcuts:set-broadcast': [req(bool)],
   'agents:hook-status': [],
   'agents:hook-preview': [req(oneOf(...HOOK_AGENT_IDS)), req(oneOf('install', 'uninstall'))],
   'agents:hook-apply': [req(oneOf(...HOOK_AGENT_IDS)), req(oneOf('install', 'uninstall'))],

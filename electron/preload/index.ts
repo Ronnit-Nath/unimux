@@ -187,6 +187,8 @@ export interface UnimuxApi {
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
   /** Pause app shortcuts while Settings records a new key binding. */
   setShortcutRecording: (recording: boolean) => void;
+  /** E7: Esc becomes "stop broadcast" in main's key intercept while broadcast input is on. */
+  setBroadcastActive: (on: boolean) => void;
 
   // E0: the agent list's commands that are on PATH (agent id -> installed).
   checkAgentsInstalled: () => Promise<Record<string, boolean>>;
@@ -342,6 +344,7 @@ const api: UnimuxApi = {
 
   updateSettings: (patch) => ipcRenderer.invoke('mux:update-settings', patch),
   setShortcutRecording: (recording) => ipcRenderer.send('shortcuts:set-recording', recording),
+  setBroadcastActive: (on) => ipcRenderer.send('shortcuts:set-broadcast', on),
 
   checkAgentsInstalled: () => ipcRenderer.invoke('agents:check-installed'),
   agentHookStatus: () => ipcRenderer.invoke('agents:hook-status'),

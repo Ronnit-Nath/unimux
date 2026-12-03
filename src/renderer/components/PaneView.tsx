@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BroadcastToggle } from './BroadcastBanner';
 import {
   Columns2,
   Globe,
@@ -281,6 +282,7 @@ export const PaneView: React.FC<Props> = ({
               </span>
             </span>
           )}
+          {activeSurface?.type === 'terminal' && <BroadcastToggle surfaceId={activeSurface.id} />}
           <button
             type="button"
             className="icon-btn"
