@@ -43,9 +43,13 @@ import { Modal } from './Modal';
 export const ExplorerPanel: React.FC = () => {
   const snapshot = useMuxStore((s) => s.snapshot);
   const ws = snapshot?.workspaces.find((w) => w.id === snapshot.activeWorkspaceId);
+  // Each attach to a host (e.g. after "Restart background host") loads the tree again: an old
+  // host's "can't do this yet" error, or listings from a host that's gone, mustn't stay.
+  const [hostEpoch, setHostEpoch] = useState(0);
+  useEffect(() => window.unimux.onHostStatus?.(() => setHostEpoch((n) => n + 1)), []);
   if (!snapshot || !ws) return null;
   const root = explorerRoot(ws);
-  return <Tree key={root} root={root} agents={snapshot.settings.agents} />;
+  return <Tree key={`${hostEpoch}:${root}`} root={root} agents={snapshot.settings.agents} />;
 };
 
 /** Expanded folders per root, kept while the user switches workspaces. */

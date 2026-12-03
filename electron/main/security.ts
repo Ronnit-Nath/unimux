@@ -307,6 +307,9 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'win:is-maximized': [],
   'sys:open-external': [req(str(8192))],
   'sys:webview-devtools': [req(int(0, Number.MAX_SAFE_INTEGER))],
+  // The version check on attach (Electron-local).
+  'host:status': [],
+  'host:restart': [],
   // A renderer error (error boundary / uncaught) for main.log.
   'sys:log-error': [
     req(shape({ source: req(str(100)), message: req(str(4000)), stack: opt(str(20_000)), componentStack: opt(str(20_000)) })),

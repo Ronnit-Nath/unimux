@@ -203,6 +203,11 @@ export interface UnimuxApi {
   openExternalUrl: (url: string) => void;
   openWebviewDevTools: (webContentsId: number) => void;
   onShortcutAction: (cb: (action: string) => void) => () => void;
+  /** Whether the background host runs an older build than this window (null when it doesn't). */
+  hostStatus: () => Promise<{ outdated: string | null }>;
+  onHostStatus: (cb: (status: { outdated: string | null }) => void) => () => void;
+  /** Stops the background host (it saves layout and scrollback) and starts a new one. */
+  restartHost: () => Promise<void>;
   /** Writes a renderer error (error boundary, uncaught error) to main.log. */
   logRendererError: (report: RendererErrorReport) => void;
 }
@@ -340,6 +345,13 @@ const api: UnimuxApi = {
   openExternalUrl: (url) => ipcRenderer.send('sys:open-external', url),
   openWebviewDevTools: (wcId) => ipcRenderer.send('sys:webview-devtools', wcId),
   logRendererError: (report) => ipcRenderer.send('sys:log-error', report),
+  hostStatus: () => ipcRenderer.invoke('host:status'),
+  onHostStatus: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, status: { outdated: string | null }) => cb(status);
+    ipcRenderer.on('host:status', handler);
+    return () => ipcRenderer.removeListener('host:status', handler);
+  },
+  restartHost: () => ipcRenderer.invoke('host:restart'),
   onShortcutAction: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, action: string) => cb(action);
     ipcRenderer.on('mux:shortcut', handler);

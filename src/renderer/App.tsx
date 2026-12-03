@@ -17,6 +17,7 @@ import { QuickReply } from './components/QuickReply';
 import { SearchAllPanel } from './components/SearchAllPanel';
 import { Notice } from './components/Notice';
 import { PanelErrorBoundary } from './components/PanelErrorBoundary';
+import { HostUpdateDialog } from './components/HostUpdateDialog';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
 import { ipcErrorMessage } from './services/ipcError';
@@ -263,6 +264,7 @@ const Dialogs: React.FC = () => {
       quickReplySurfaceId: st.quickReplySurfaceId,
       searchAllOpen: st.searchAllOpen,
       noticeId: st.notice?.id,
+      hostRestartPrompt: st.hostRestartPrompt,
     })),
   );
   const st = useMuxStore.getState();
@@ -285,6 +287,7 @@ const Dialogs: React.FC = () => {
       {guard('Quick reply', s.quickReplySurfaceId, () => st.setQuickReplySurfaceId(null), <QuickReply />)}
       {guard('Search everywhere', s.searchAllOpen, () => st.setSearchAllOpen(false), <SearchAllPanel />)}
       {guard('Notice', s.noticeId, () => st.showNotice(null), <Notice />)}
+      {guard('Restart background host', s.hostRestartPrompt, () => st.setHostRestartPrompt(null), <HostUpdateDialog />)}
     </>
   );
 };

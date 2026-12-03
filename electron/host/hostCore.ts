@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import type { HostBuild } from '../main/hostBuild';
 import type net from 'node:net';
 import path from 'node:path';
 import { agentDetectionNames, findAgentById } from '../../src/shared/agents';
@@ -45,6 +46,8 @@ export interface HostCoreOptions {
   /** Poll git / ports / processes every 4.5 s (off in tests). Default true. */
   pollMetadata?: boolean;
   log?: (message: string) => void;
+  /** The compiled code this host loaded (hostBuild.ts), reported to clients on attach. */
+  build?: HostBuild | null;
 }
 
 /** C2: how often terminals with new output have their scrollback saved. */
@@ -375,6 +378,7 @@ export class HostCore extends EventEmitter {
       pid: process.pid,
       startedAt: this.startedAt,
       userDataDir: this.opts.userDataDir,
+      build: this.opts.build ?? null,
     };
   }
 

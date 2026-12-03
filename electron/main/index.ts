@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,7 @@ import { readControlFile } from './controlFile';
 import { appMenuTemplate } from './appMenu';
 import { HostClient, splitForPipe } from './hostClient';
 import { FIRE_AND_FORGET_CHANNELS, FORWARDED_CHANNELS, hostEventToRenderer } from './hostBridge';
-import { connectOrStartHost, hostSpawnSpec, type HostLaunchDeps } from './hostLauncher';
+import { connectOrStartHost, HostOutdatedError, hostSpawnSpec, type HostLaunchDeps } from './hostLauncher';
 import { HostSupervisor, type LostChoice } from './hostSupervisor';
 import {
   BROWSER_PARTITION,
@@ -46,6 +46,8 @@ import { explorerRoots, isInsideFolder } from '../../src/shared/fileTree';
 import { openInEditor } from './editorLauncher';
 import { normalizeSnapshot } from '../../src/shared/snapshotCompat';
 import { createFileLog, RendererErrorLog } from './fileLog';
+import { hostBuildMismatch } from './hostBuild';
+import { friendlyHostError } from './hostErrors';
 import { renderTrayIconPng } from './trayIcon';
 
 /**
@@ -100,6 +102,9 @@ function mainLog(message: string): void {
   mainLogWriter(message);
 }
 const rendererErrors = new RendererErrorLog(mainLog);
+
+/** Why the attached host doesn't run this build's code, or null when it does (checked on attach). */
+let hostOutdated: string | null = null;
 
 function launchDeps(): HostLaunchDeps {
   const userDataDir = app.getPath('userData');
@@ -415,7 +420,11 @@ async function onHostConnected(client: HostClient, { restarted }: { restarted: b
     }
     handleHostRequest(client, event, data as Record<string, unknown>);
   });
-  await client.subscribe();
+  const info = await client.subscribe();
+  // An update or rebuild since the host started: the window offers to restart it.
+  hostOutdated = hostBuildMismatch(info, path.join(resolveProjectRoot(), 'dist-electron'));
+  if (hostOutdated) mainLog(`attached to host ${info.pid}: ${hostOutdated}`);
+  sendToRenderer('host:status', { outdated: hostOutdated });
   reportFocus();
 }
 
@@ -587,9 +596,23 @@ function registerIpcHandlers(): void {
     } else if (channel === 'mux:get-state') {
       ipcHandle(channel, () => snapshot ?? host().call(channel));
     } else {
-      ipcHandle(channel, (...args: unknown[]) => host().call(channel, ...args));
+      // An older host doesn't know newer methods: say so instead of "Unknown app method".
+      ipcHandle(channel, (...args: unknown[]) =>
+        host()
+          .call(channel, ...args)
+          .catch((err: unknown) => {
+            throw friendlyHostError(err);
+          }),
+      );
     }
   }
+
+  // The version check on attach: the window asks whether to restart an outdated host.
+  ipcHandle('host:status', () => ({ outdated: hostOutdated }));
+  ipcHandle('host:restart', async () => {
+    mainLog('restarting the background host (asked from the window)');
+    await supervisor.restartHost();
+  });
 
   // B2: hooks run `node <project>/bin/unimux.js hook ...` by absolute path.
   const hookInstaller = () => {
@@ -696,6 +719,42 @@ app.on('web-contents-created', (_e, contents) => {
   }
 });
 
+/**
+ * The running host speaks another protocol version, so it can't even be asked to stop: ask,
+ * then end it (and its shells) by pid. Its last scrollback save (every 30 s) is restored.
+ */
+async function restartOutdatedHost(err: HostOutdatedError): Promise<boolean> {
+  mainLog(`host ${err.pid} is outdated: ${err.message}`);
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'Unimux',
+    message: 'Unimux was updated, restart the background host?',
+    detail:
+      `The background host (process ${err.pid}) was started by another version of Unimux and can't be used by this one. ` +
+      'Restarting stops its shells; the layout and the last saved scrollback come back, with Resume for agents that were running.',
+    buttons: ['Restart', 'Quit'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return false;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/PID', String(err.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    } catch {
+      // already gone
+    }
+  } else {
+    try {
+      process.kill(err.pid);
+    } catch {
+      // already gone
+    }
+  }
+  for (let i = 0; i < 50 && launchDeps().isAlive(err.pid); i++) await new Promise((r) => setTimeout(r, 100));
+  return true;
+}
+
 /** Attach to (or start) the host; on failure offer to try again. */
 async function startHost(): Promise<boolean> {
   for (;;) {
@@ -703,6 +762,10 @@ async function startHost(): Promise<boolean> {
       await supervisor.start();
       return true;
     } catch (err) {
+      if (err instanceof HostOutdatedError) {
+        if (!(await restartOutdatedHost(err))) return false;
+        continue;
+      }
       const { response } = await dialog.showMessageBox({
         type: 'error',
         title: 'Unimux',

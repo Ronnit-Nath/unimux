@@ -25,6 +25,8 @@ export interface UiOverlayState {
   /** E13: what the sidebar shows. */
   sidebarView: 'workspaces' | 'explorer';
   findTerminalSurfaceId: string | null;
+  /** The restart-the-host question: after an update ('updated') or from the palette ('manual'). */
+  hostRestartPrompt: 'updated' | 'manual' | null;
 }
 
 interface MuxStore extends UiOverlayState {
@@ -48,6 +50,7 @@ interface MuxStore extends UiOverlayState {
   showNotice: (text: string | null) => void;
   setFindTerminalSurfaceId: (surfaceId: string | null) => void;
   closeAllOverlays: () => void;
+  setHostRestartPrompt: (prompt: 'updated' | 'manual' | null) => void;
 }
 
 export const useMuxStore = create<MuxStore>((set, get) => ({
@@ -67,6 +70,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   quickReplySurfaceId: null,
   notice: null,
   findTerminalSurfaceId: null,
+  hostRestartPrompt: null,
 
   setSnapshot: (incoming) => {
     // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
@@ -159,6 +163,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   setQuickReplySurfaceId: (surfaceId) => set({ quickReplySurfaceId: surfaceId, notificationsOpen: false, commandPaletteOpen: false }),
   showNotice: (text) => set((s) => ({ notice: text ? { id: (s.notice?.id ?? 0) + 1, text } : null })),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
+  setHostRestartPrompt: (prompt) => set({ hostRestartPrompt: prompt }),
   closeAllOverlays: () =>
     set({
       commandPaletteOpen: false,

@@ -155,7 +155,7 @@ export class HostClient extends EventEmitter {
   }
 
   /** Start receiving state and output events; the first `state` event follows at once. */
-  subscribe(): Promise<{ protocol: number; pid: number; startedAt: number }> {
+  subscribe(): Promise<{ protocol: number; pid: number; startedAt: number; build?: unknown }> {
     return this.request('subscribe');
   }
 

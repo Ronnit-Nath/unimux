@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   Terminal,
+  RefreshCw,
 } from 'lucide-react';
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
@@ -174,6 +175,13 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('open-settings'),
         icon: <Settings size={14} />,
         run: () => setSettingsOpen(true),
+      },
+      {
+        id: 'restart-host',
+        label: 'Restart background host',
+        category: 'App',
+        icon: <RefreshCw size={14} />,
+        run: () => useMuxStore.getState().setHostRestartPrompt('manual'),
       },
       {
         id: 'open-shortcuts',

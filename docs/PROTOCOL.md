@@ -92,10 +92,12 @@ The background host (`unimux-host`, a detached Node process) owns every PTY, the
 
 | Command | Args | Result |
 | --- | --- | --- |
-| `subscribe` | none | `{ protocol, pid, startedAt, userDataDir }`. From now on this connection gets the events below; a `state` event follows at once. |
+| `subscribe` | none | `{ protocol, pid, startedAt, userDataDir, build }`. From now on this connection gets the events below; a `state` event follows at once. `build` is `{ id, files }`: the compiled files the host loaded at startup (relative to `dist-electron`) and a sha256 of their paths and contents, or null. The app hashes the same files on disk; a different hash (or no `build`, from a host older than this field) means the host runs older code, and the window offers to restart it. |
 | `app.call` | `{ method, params: [] }` | What the method returns. `method` is one of the renderer's IPC channels the host serves (`HOST_METHOD_NAMES` in `electron/host/methodNames.ts`, e.g. `mux:split-pane`, `pty:write`, `pty:attach`), or `client:focus [focused]`. `params` are checked against `IPC_SCHEMAS` (`electron/main/security.ts`); `null` counts as a left-out argument. Unknown methods and bad arguments get `bad_request`. |
 | `app.reply` | `{ replyTo, value }` | `{ accepted }`. Answers an event that carried a `replyId`. Only the connection that was asked can answer. |
 | `host.info` | none | The same as `subscribe`'s result. |
+
+A host that runs older code answers app methods added since with `bad_request` "Unknown app method: <name>"; the app shows that as "The background host is running an older version of Unimux…" with how to restart it. A host whose protocol version the app doesn't speak rejects `hello` with `unsupported_protocol`: the app asks before ending that host by pid and starting a new one.
 | `host.shutdown` | none | `{ stopping: true }`. The host then stops every PTY, saves the session, removes `control.json` and exits. |
 
 `pty:attach` returns `{ replay, seq, exited, exitCode? }`: the screen and scrollback serialized as terminal output, and the number of the last chunk it covers. Write the replay, then only `pty.data` chunks with a higher `seq`. Split large `pty:write` input so each request stays under 1 MiB.

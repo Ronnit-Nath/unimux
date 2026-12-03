@@ -79,11 +79,27 @@ export function hostSpawnSpec(opts: {
   };
 }
 
+/**
+ * The running host speaks a protocol version this app doesn't (it was started by another
+ * version of Unimux): it can't be attached to, and a second host for the folder can't start.
+ */
+export class HostOutdatedError extends Error {
+  constructor(
+    readonly pid: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function tryConnect(deps: HostLaunchDeps, file: ControlFileContents | null): Promise<HostClient | null> {
   if (!file || !file.pid || !deps.isAlive(file.pid)) return null;
   try {
     return await deps.connect(file.socketPath, file.token);
-  } catch {
+  } catch (err) {
+    if ((err as { code?: unknown })?.code === 'unsupported_protocol') {
+      throw new HostOutdatedError(file.pid, (err as Error).message);
+    }
     return null;
   }
 }

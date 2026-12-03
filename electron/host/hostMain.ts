@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import { createFileLog } from '../main/fileLog';
+import { hostBuild } from '../main/hostBuild';
 import { HostCore } from './hostCore';
 import { HostAlreadyRunningError } from './hostLock';
 
@@ -29,7 +30,10 @@ const log = createFileLog(userDataDir, 'host.log');
 process.on('uncaughtException', (err) => log(`uncaught exception: ${err?.stack ?? String(err)}`));
 process.on('unhandledRejection', (reason) => log(`unhandled rejection: ${(reason as Error)?.stack ?? String(reason)}`));
 
-const core = new HostCore({ userDataDir, projectRoot: path.resolve(__dirname, '..', '..', '..'), log });
+const projectRoot = path.resolve(__dirname, '..', '..', '..');
+// Every module is loaded by now (static imports): the build the window compares on attach.
+const build = hostBuild(path.join(projectRoot, 'dist-electron'), Object.keys(require.cache));
+const core = new HostCore({ userDataDir, projectRoot, log, build });
 core.on('stopped', () => process.exit(0));
 process.on('SIGTERM', () => void core.shutdown());
 

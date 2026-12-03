@@ -61,6 +61,15 @@ export class HostSupervisor extends EventEmitter {
     }
   }
 
+  /**
+   * Restart: the old host saves the layout, scrollback and resume offers as it stops (C2), and
+   * the new one restores them. Used when the host runs an older build than the window.
+   */
+  async restartHost(): Promise<HostClient> {
+    await this.stopHost();
+    return this.attach(true);
+  }
+
   /** Stop all: ask the host to stop its PTYs and exit. */
   async stopHost(): Promise<void> {
     const client = this.current;
