@@ -20,6 +20,7 @@ import { requestCloseWorkspace } from '@renderer/services/closeActions';
 import { groupWorkspacesByRepo } from '@shared/worktrees';
 import { AgentsSection, KeysSection } from './AgentsSection';
 import { ExplorerPanel } from './ExplorerPanel';
+import { PanelErrorBoundary } from './PanelErrorBoundary';
 
 function formatPathShort(p: string): string {
   if (!p) return '';
@@ -310,7 +311,11 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {view === 'explorer' && <ExplorerPanel />}
+      {view === 'explorer' && (
+        <PanelErrorBoundary name="Explorer" style={{ flex: 1, minHeight: 0 }}>
+          <ExplorerPanel />
+        </PanelErrorBoundary>
+      )}
 
       {/* Jump to Unread Banner */}
       {view === 'workspaces' && unreadWorkspaces.length > 0 && (

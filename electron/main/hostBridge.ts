@@ -22,6 +22,7 @@ export const ELECTRON_LOCAL_CHANNELS = [
   'sys:reveal-path',
   'sys:open-in-editor',
   'sys:open-path',
+  'sys:log-error',
 ] as const;
 
 /** Renderer channels forwarded to the host. `client:focus` is sent by Electron main itself. */

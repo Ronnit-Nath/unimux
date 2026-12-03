@@ -16,6 +16,7 @@ import { ReviewPanel } from './components/ReviewPanel';
 import { QuickReply } from './components/QuickReply';
 import { SearchAllPanel } from './components/SearchAllPanel';
 import { Notice } from './components/Notice';
+import { PanelErrorBoundary } from './components/PanelErrorBoundary';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
 import { ipcErrorMessage } from './services/ipcError';
@@ -23,6 +24,7 @@ import { resolveLinkPath } from '@shared/fileLinks';
 import { requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
 import { useRestoreTerminalFocus } from './hooks/useRestoreTerminalFocus';
+import { useShallow } from 'zustand/react/shallow';
 import { useMuxStore } from './store/useMuxStore';
 
 export const App: React.FC = () => {
@@ -221,7 +223,9 @@ export const App: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
       <TitleBar />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Sidebar />
+        <PanelErrorBoundary name="Sidebar" style={{ width: snapshot.settings.sidebarWidth, flexShrink: 0 }}>
+          <Sidebar />
+        </PanelErrorBoundary>
         <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
           {snapshot.workspaces.map((ws) => (
             <WorkspaceView
@@ -234,18 +238,53 @@ export const App: React.FC = () => {
       </div>
       <StatusBar />
 
-      <CommandPalette />
-      <NotificationDrawer />
-      <SettingsModal />
-      <ShortcutsModal />
-      <NewAgentDialog />
-      <FleetView />
-      <WorktreeCloseDialog />
-      <CloseFolderDialog />
-      <ReviewPanel />
-      <QuickReply />
-      <SearchAllPanel />
-      <Notice />
+      <Dialogs />
     </div>
+  );
+};
+
+/**
+ * Every dialog behind its own error boundary: a crash shows an error card with Close instead
+ * of a blank window. Closing the dialog (or the card) clears the error for the next open.
+ */
+const Dialogs: React.FC = () => {
+  // Only the open flags: the whole store would re-render every dialog on each state push.
+  const s = useMuxStore(
+    useShallow((st) => ({
+      commandPaletteOpen: st.commandPaletteOpen,
+      notificationsOpen: st.notificationsOpen,
+      settingsOpen: st.settingsOpen,
+      shortcutsOpen: st.shortcutsOpen,
+      newAgentOpen: st.newAgentOpen,
+      fleetOpen: st.fleetOpen,
+      closeWorktreeId: st.closeWorktreeId,
+      closeFolderId: st.closeFolderId,
+      reviewWorkspaceId: st.reviewWorkspaceId,
+      quickReplySurfaceId: st.quickReplySurfaceId,
+      searchAllOpen: st.searchAllOpen,
+      noticeId: st.notice?.id,
+    })),
+  );
+  const st = useMuxStore.getState();
+  const guard = (name: string, open: unknown, close: () => void, node: React.ReactNode) => (
+    <PanelErrorBoundary name={name} resetKey={open} onClose={close}>
+      {node}
+    </PanelErrorBoundary>
+  );
+  return (
+    <>
+      {guard('Command palette', s.commandPaletteOpen, () => st.setCommandPaletteOpen(false), <CommandPalette />)}
+      {guard('Notifications', s.notificationsOpen, () => st.setNotificationsOpen(false), <NotificationDrawer />)}
+      {guard('Settings', s.settingsOpen, () => st.setSettingsOpen(false), <SettingsModal />)}
+      {guard('Keyboard shortcuts', s.shortcutsOpen, () => st.setShortcutsOpen(false), <ShortcutsModal />)}
+      {guard('New agent', s.newAgentOpen, () => st.setNewAgentOpen(false), <NewAgentDialog />)}
+      {guard('Fleet view', s.fleetOpen, () => st.setFleetOpen(false), <FleetView />)}
+      {guard('Close worktree', s.closeWorktreeId, () => st.setCloseWorktreeId(null), <WorktreeCloseDialog />)}
+      {guard('Close folder', s.closeFolderId, () => st.setCloseFolderId(null), <CloseFolderDialog />)}
+      {guard('Review', s.reviewWorkspaceId, () => st.setReviewWorkspaceId(null), <ReviewPanel />)}
+      {guard('Quick reply', s.quickReplySurfaceId, () => st.setQuickReplySurfaceId(null), <QuickReply />)}
+      {guard('Search everywhere', s.searchAllOpen, () => st.setSearchAllOpen(false), <SearchAllPanel />)}
+      {guard('Notice', s.noticeId, () => st.showNotice(null), <Notice />)}
+    </>
   );
 };

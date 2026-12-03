@@ -307,6 +307,10 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'win:is-maximized': [],
   'sys:open-external': [req(str(8192))],
   'sys:webview-devtools': [req(int(0, Number.MAX_SAFE_INTEGER))],
+  // A renderer error (error boundary / uncaught) for main.log.
+  'sys:log-error': [
+    req(shape({ source: req(str(100)), message: req(str(4000)), stack: opt(str(20_000)), componentStack: opt(str(20_000)) })),
+  ],
   // C1: sent by Electron main to the host (never by the renderer): whether the window has focus.
   'client:focus': [req(bool)],
 };

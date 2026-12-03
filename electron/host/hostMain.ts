@@ -4,12 +4,10 @@
  * with ELECTRON_RUN_AS_NODE=1 (plain Node works too). Exits on its own when another host
  * already serves that folder, and after a client asks it to stop (host.shutdown).
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { createFileLog } from '../main/fileLog';
 import { HostCore } from './hostCore';
 import { HostAlreadyRunningError } from './hostLock';
-
-const LOG_MAX_BYTES = 1024 * 1024;
 
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -25,16 +23,7 @@ if (!userDataDir) {
 // Programs started from panes must not run in Node mode (buildPtyEnv strips it as well).
 delete process.env.ELECTRON_RUN_AS_NODE;
 
-const logFile = path.join(userDataDir, 'host.log');
-function log(message: string): void {
-  try {
-    fs.mkdirSync(userDataDir!, { recursive: true });
-    if (fs.existsSync(logFile) && fs.statSync(logFile).size > LOG_MAX_BYTES) fs.renameSync(logFile, `${logFile}.old`);
-    fs.appendFileSync(logFile, `${new Date().toISOString()} [${process.pid}] ${message}\n`);
-  } catch {
-    // logging must never take the host down
-  }
-}
+const log = createFileLog(userDataDir, 'host.log');
 
 // The host keeps agents alive: an unexpected error is logged, not allowed to kill every pane.
 process.on('uncaughtException', (err) => log(`uncaught exception: ${err?.stack ?? String(err)}`));

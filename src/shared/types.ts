@@ -263,6 +263,15 @@ export interface AppSettings {
   editorCommand: string;
 }
 
+/** An error the renderer reports to main.log (a panel's error boundary, or an uncaught error). */
+export interface RendererErrorReport {
+  /** Where it happened: a panel name ("Settings", "Pane"), or "window" for uncaught errors. */
+  source: string;
+  message: string;
+  stack?: string;
+  componentStack?: string;
+}
+
 export interface MuxStateSnapshot {
   workspaces: Workspace[];
   surfaces: Record<string, Surface>;

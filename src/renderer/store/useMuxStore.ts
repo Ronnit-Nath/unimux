@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { getThemeById } from '@shared/themes';
+import { normalizeSnapshot } from '@shared/snapshotCompat';
 import type { MuxStateSnapshot, ThemePalette } from '@shared/types';
 
 export interface UiOverlayState {
@@ -71,11 +72,12 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
     // Main sends a brand-new snapshot on every change (including the 4.5 s metadata poll).
     // Reuse the previous shortcuts object when its content is the same, so hint consumers and
     // the terminal's shortcut map only rebuild when the bindings really change.
-    let snapshot = incoming;
+    // A host started before an update may lack fields the views read (blank-window bug).
+    let snapshot = normalizeSnapshot(incoming);
     const prev = get().snapshot?.settings.shortcuts;
-    if (prev && prev !== incoming.settings.shortcuts &&
-        JSON.stringify(prev) === JSON.stringify(incoming.settings.shortcuts)) {
-      snapshot = { ...incoming, settings: { ...incoming.settings, shortcuts: prev } };
+    if (prev && prev !== snapshot.settings.shortcuts &&
+        JSON.stringify(prev) === JSON.stringify(snapshot.settings.shortcuts)) {
+      snapshot = { ...snapshot, settings: { ...snapshot.settings, shortcuts: prev } };
     }
     const theme = getThemeById(snapshot.settings.themeId);
     set({ snapshot, theme });

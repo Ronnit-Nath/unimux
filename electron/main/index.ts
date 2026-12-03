@@ -19,7 +19,7 @@ import {
 } from 'electron';
 import { quitPromptModel, trayStatus } from '../../src/shared/background';
 import { isAllowedBrowserUrl } from '../../src/shared/urlPolicy';
-import type { BrowserBridgeRequest, BrowserBridgeResponse, MuxStateSnapshot } from '../../src/shared/types';
+import type { BrowserBridgeRequest, BrowserBridgeResponse, MuxStateSnapshot, RendererErrorReport } from '../../src/shared/types';
 import { AgentHookInstaller, findNodeExecutable, type HookAction, type HookAgent } from './agentHooks';
 import { readControlFile } from './controlFile';
 import { appMenuTemplate } from './appMenu';
@@ -44,6 +44,8 @@ import { applyExplorerMenu, type ExplorerLaunch } from './explorerMenu';
 import { openFolderArg } from '../../src/shared/folders';
 import { explorerRoots, isInsideFolder } from '../../src/shared/fileTree';
 import { openInEditor } from './editorLauncher';
+import { normalizeSnapshot } from '../../src/shared/snapshotCompat';
+import { createFileLog, RendererErrorLog } from './fileLog';
 import { renderTrayIconPng } from './trayIcon';
 
 /**
@@ -90,6 +92,14 @@ function host(): HostClient {
 }
 
 const ignore = () => {};
+
+// main.log next to host.log; created on first use, once --user-data-dir has set the folder.
+let mainLogWriter: ((message: string) => void) | null = null;
+function mainLog(message: string): void {
+  mainLogWriter ??= createFileLog(app.getPath('userData'), 'main.log');
+  mainLogWriter(message);
+}
+const rendererErrors = new RendererErrorLog(mainLog);
 
 function launchDeps(): HostLaunchDeps {
   const userDataDir = app.getPath('userData');
@@ -210,6 +220,13 @@ function createWindow(): void {
   });
 
   // C1: closing the window keeps the app (and every agent) running in the tray.
+  // A renderer that dies leaves a blank window: say why in main.log.
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    mainLog(`renderer process gone: ${details.reason} (exit code ${details.exitCode})`);
+  });
+  mainWindow.webContents.on('preload-error', (_e, preloadPath, error) => {
+    mainLog(`preload error in ${preloadPath}: ${error?.stack ?? String(error)}`);
+  });
   mainWindow.on('close', (event) => {
     if (quitting) return;
     event.preventDefault();
@@ -380,8 +397,9 @@ async function onHostConnected(client: HostClient, { restarted }: { restarted: b
   let firstState = true;
   client.on('event', (event: string, data: unknown) => {
     if (event === 'state') {
-      applySnapshot(data as MuxStateSnapshot);
-      sendToRenderer('mux:state', data);
+      // A host started before an update may lack newer fields (normalizeSnapshot).
+      applySnapshot(normalizeSnapshot(data as MuxStateSnapshot));
+      sendToRenderer('mux:state', snapshot);
       // A new host after a crash: every terminal runs a new PTY, so the renderer starts over.
       if (firstState && restarted) {
         for (const s of Object.values(snapshot!.surfaces)) if (s.type === 'terminal') sendToRenderer('pty:reset', s.id);
@@ -645,6 +663,7 @@ function registerIpcHandlers(): void {
     if (!fs.existsSync(absPath)) throw new Error(`File not found: ${absPath}`);
     openInEditor(snapshot?.settings.editorCommand ?? 'code', { path: absPath, line, col });
   });
+  ipcOn('sys:log-error', (report: RendererErrorReport) => rendererErrors.report(report));
   ipcOn('sys:webview-devtools', (wcId: number) => {
     const wc = webContents.fromId(wcId);
     // Only browser panes, never the app window itself.

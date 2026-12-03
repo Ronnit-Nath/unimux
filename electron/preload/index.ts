@@ -4,6 +4,7 @@ import type { FileDiff } from '../../src/shared/diff';
 import type { LineMatch, SearchOptions } from '../../src/shared/searchAll';
 import type {
   AppSettings,
+  RendererErrorReport,
   BrowserBridgeRequest,
   BrowserBridgeResponse,
   FocusDirection,
@@ -202,6 +203,8 @@ export interface UnimuxApi {
   openExternalUrl: (url: string) => void;
   openWebviewDevTools: (webContentsId: number) => void;
   onShortcutAction: (cb: (action: string) => void) => () => void;
+  /** Writes a renderer error (error boundary, uncaught error) to main.log. */
+  logRendererError: (report: RendererErrorReport) => void;
 }
 
 const api: UnimuxApi = {
@@ -336,6 +339,7 @@ const api: UnimuxApi = {
   },
   openExternalUrl: (url) => ipcRenderer.send('sys:open-external', url),
   openWebviewDevTools: (wcId) => ipcRenderer.send('sys:webview-devtools', wcId),
+  logRendererError: (report) => ipcRenderer.send('sys:log-error', report),
   onShortcutAction: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, action: string) => cb(action);
     ipcRenderer.on('mux:shortcut', handler);

@@ -2,6 +2,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import { collectPanes, findPane } from '@shared/splitTree';
 import type { LayoutNode, SplitNode, Workspace } from '@shared/types';
 import { PaneView } from './PaneView';
+import { PanelErrorBoundary } from './PanelErrorBoundary';
+
+const PANE_ERROR_STYLE: React.CSSProperties = { flex: 1, width: '100%', height: '100%' };
 
 interface Props {
   workspace: Workspace;
@@ -27,13 +30,15 @@ export const WorkspaceView: React.FC<Props> = ({ workspace, isActiveWorkspace })
       }}
     >
       {zoomedPane ? (
-        <PaneView
-          pane={zoomedPane}
-          workspaceId={workspace.id}
-          isFocused={isActiveWorkspace}
-          isZoomed={true}
-          totalPanes={totalPanes}
-        />
+        <PanelErrorBoundary key={zoomedPane.id} name="Pane" style={PANE_ERROR_STYLE}>
+          <PaneView
+            pane={zoomedPane}
+            workspaceId={workspace.id}
+            isFocused={isActiveWorkspace}
+            isZoomed={true}
+            totalPanes={totalPanes}
+          />
+        </PanelErrorBoundary>
       ) : (
         <LayoutNodeView
           node={workspace.root}
@@ -55,13 +60,15 @@ const LayoutNodeView: React.FC<{
 }> = ({ node, workspace, isActiveWorkspace, totalPanes }) => {
   if (node.kind === 'pane') {
     return (
-      <PaneView
-        pane={node}
-        workspaceId={workspace.id}
-        isFocused={isActiveWorkspace && workspace.focusedPaneId === node.id}
-        isZoomed={false}
-        totalPanes={totalPanes}
-      />
+      <PanelErrorBoundary name="Pane" style={PANE_ERROR_STYLE}>
+        <PaneView
+          pane={node}
+          workspaceId={workspace.id}
+          isFocused={isActiveWorkspace && workspace.focusedPaneId === node.id}
+          isZoomed={false}
+          totalPanes={totalPanes}
+        />
+      </PanelErrorBoundary>
     );
   }
 
