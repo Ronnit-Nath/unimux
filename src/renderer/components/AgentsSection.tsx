@@ -20,6 +20,8 @@ export const AgentsSection: React.FC<{ workspace: Workspace }> = ({ workspace })
   const isActiveWs = snapshot.activeWorkspaceId === workspace.id;
   const focusedSurfaceId = isActiveWs ? findPane(workspace.root, workspace.focusedPaneId)?.activeSurfaceId : undefined;
   const branch = snapshot.metadata[workspace.id]?.git?.branch;
+  // E1: uncommitted changes in the agent's folder: a badge that opens the review.
+  const dirty = snapshot.metadata[workspace.id]?.git?.dirty === true;
   const unreadBySurface = new Map<string, number>();
   for (const n of snapshot.notifications) {
     if (!n.read && n.surfaceId) unreadBySurface.set(n.surfaceId, (unreadBySurface.get(n.surfaceId) ?? 0) + 1);
@@ -38,6 +40,7 @@ export const AgentsSection: React.FC<{ workspace: Workspace }> = ({ workspace })
           branch={branch}
           unread={unreadBySurface.get(surface.id) ?? (surface.hasUnread ? 1 : 0)}
           now={now}
+          onReview={dirty ? () => useMuxStore.getState().setReviewWorkspaceId(workspace.id) : undefined}
         />
       ))}
     </section>
@@ -50,7 +53,8 @@ const AgentCard: React.FC<{
   branch?: string;
   unread: number;
   now: number;
-}> = ({ surface, focused, branch, unread, now }) => {
+  onReview?: () => void;
+}> = ({ surface, focused, branch, unread, now, onReview }) => {
   const agent = surface.agent!;
   // E0: the agent's name and colour from Settings -> Agents.
   const def = findAgentByName(useMuxStore((s) => s.snapshot?.settings.agents) ?? [], agent.agentName);
@@ -117,7 +121,24 @@ const AgentCard: React.FC<{
       <div className="agent-card-message" title={agent.message}>
         {agent.message ?? stateLabel(agent.state)}
       </div>
-      <div className="agent-card-meta tabular">{meta}</div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <div className="agent-card-meta tabular">{meta}</div>
+        {onReview && (
+          <button
+            type="button"
+            className="review-badge"
+            data-review-badge
+            title="Uncommitted changes: review them"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReview();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            changes
+          </button>
+        )}
+      </div>
     </div>
   );
 };

@@ -229,7 +229,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - Hooks: keep Claude Code and Codex hooks; for any agent with its own notification/hook system (check each one's current docs, e.g. Gemini CLI), add a Connect button the same way. Agents without hooks rely on OSC/BEL, process and prompt detection.
   - Today these are separate: `settings.agentProcessNames` (B1 detection), the resume commands in `src/shared/exitBar.ts` (B4), and D1's fixed Claude Code / Codex / Shell choice (`WORKTREE_AGENTS`). E0 replaces all three with the one list, and keeps existing users' `agentProcessNames` entries.
 
-- [ ] **E1. Review an agent's work**
+- [x] **E1. Review an agent's work**
   - Per-agent diff panel: `git diff` of its worktree against its base branch, with a file list and a side-by-side view.
   - Buttons: Commit (with a message box), Push, Open PR (via `gh` if installed), Discard (with confirmation).
   - Badge on the agent's card when its worktree has uncommitted changes.

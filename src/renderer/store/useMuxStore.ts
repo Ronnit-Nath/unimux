@@ -15,6 +15,8 @@ export interface UiOverlayState {
   closeWorktreeId: string | null;
   /** E14: the workspace whose Close Folder asks first (agents or commands run there). */
   closeFolderId: string | null;
+  /** E1: the workspace whose changes the review panel shows. */
+  reviewWorkspaceId: string | null;
   /** E13: what the sidebar shows. */
   sidebarView: 'workspaces' | 'explorer';
   findTerminalSurfaceId: string | null;
@@ -33,6 +35,7 @@ interface MuxStore extends UiOverlayState {
   setCloseWorktreeId: (workspaceId: string | null) => void;
   setCloseFolderId: (workspaceId: string | null) => void;
   setSidebarView: (view: 'workspaces' | 'explorer') => void;
+  setReviewWorkspaceId: (workspaceId: string | null) => void;
   /** A short message at the bottom of the window (e.g. why a folder couldn't be opened). */
   notice: { id: number; text: string } | null;
   showNotice: (text: string | null) => void;
@@ -52,6 +55,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   closeWorktreeId: null,
   closeFolderId: null,
   sidebarView: 'workspaces',
+  reviewWorkspaceId: null,
   notice: null,
   findTerminalSurfaceId: null,
 
@@ -125,6 +129,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
   setCloseWorktreeId: (workspaceId) => set({ closeWorktreeId: workspaceId }),
   setCloseFolderId: (workspaceId) => set({ closeFolderId: workspaceId }),
   setSidebarView: (view) => set({ sidebarView: view }),
+  setReviewWorkspaceId: (workspaceId) => set({ reviewWorkspaceId: workspaceId, fleetOpen: false, commandPaletteOpen: false }),
   showNotice: (text) => set((s) => ({ notice: text ? { id: (s.notice?.id ?? 0) + 1, text } : null })),
   setFindTerminalSurfaceId: (surfaceId) => set({ findTerminalSurfaceId: surfaceId }),
   closeAllOverlays: () =>
@@ -137,6 +142,7 @@ export const useMuxStore = create<MuxStore>((set, get) => ({
       fleetOpen: false,
       closeWorktreeId: null,
       closeFolderId: null,
+      reviewWorkspaceId: null,
       findTerminalSurfaceId: null,
     }),
 }));

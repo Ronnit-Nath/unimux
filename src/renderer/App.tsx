@@ -12,6 +12,7 @@ import { TitleBar } from './components/TitleBar';
 import { WorkspaceView } from './components/WorkspaceView';
 import { WorktreeCloseDialog } from './components/WorktreeCloseDialog';
 import { CloseFolderDialog } from './components/CloseFolderDialog';
+import { ReviewPanel } from './components/ReviewPanel';
 import { Notice } from './components/Notice';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
@@ -224,6 +225,7 @@ export const App: React.FC = () => {
       <FleetView />
       <WorktreeCloseDialog />
       <CloseFolderDialog />
+      <ReviewPanel />
       <Notice />
     </div>
   );

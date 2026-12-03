@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
@@ -19,5 +20,10 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+  },
+  test: {
+    // Integration tests spawn git, PTYs and the CLI; on Windows, with every file running in
+    // parallel, a few of them take longer than vitest's default 5 s.
+    testTimeout: 20000,
   },
 });

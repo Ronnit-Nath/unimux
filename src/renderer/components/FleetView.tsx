@@ -181,11 +181,29 @@ const FleetCard: React.FC<{
       <div className="agent-card-meta tabular">{meta}</div>
       {badges.length > 0 && (
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-          {badges.map((b) => (
-            <span key={b.kind} className="fleet-badge" data-badge={b.kind}>
-              {b.text}
-            </span>
-          ))}
+          {badges.map((b) =>
+            b.kind === 'dirty' ? (
+              // E1: uncommitted changes open the review.
+              <button
+                key={b.kind}
+                type="button"
+                className="fleet-badge review-badge"
+                data-badge={b.kind}
+                title="Review the changes"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  useMuxStore.getState().setReviewWorkspaceId(workspace.id);
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                {b.text}
+              </button>
+            ) : (
+              <span key={b.kind} className="fleet-badge" data-badge={b.kind}>
+                {b.text}
+              </span>
+            ),
+          )}
         </div>
       )}
     </div>

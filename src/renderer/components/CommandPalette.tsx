@@ -3,6 +3,7 @@ import {
   Bell,
   FolderOpen,
   FolderX,
+  GitCompare,
   Columns2,
   FolderPlus,
   GitBranchPlus,
@@ -181,6 +182,15 @@ export const CommandPalette: React.FC = () => {
         shortcut: hint('open-shortcuts'),
         icon: <HelpCircle size={14} />,
         run: () => setShortcutsOpen(true),
+      },
+      {
+        id: 'review-changes',
+        label: `Review Changes in "${activeWs?.customTitle ?? activeWs?.title ?? ''}"`,
+        category: 'Git',
+        icon: <GitCompare size={14} />,
+        run: () => {
+          if (activeWs) useMuxStore.getState().setReviewWorkspaceId(activeWs.id);
+        },
       },
       {
         id: 'open-folder',

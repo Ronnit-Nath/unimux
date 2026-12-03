@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { FileEntry } from '../../src/shared/fileTree';
+import type { FileDiff } from '../../src/shared/diff';
 import type {
   AppSettings,
   BrowserBridgeRequest,
@@ -113,6 +114,24 @@ export interface UnimuxApi {
   addFolderToWorkspace: (folder: string) => Promise<{ workspaceId: string; surfaceId: string }>;
   pinRecentFolder: (folder: string, pinned: boolean) => Promise<void>;
   removeRecentFolder: (folder: string) => Promise<void>;
+
+  // E1: review an agent's work
+  /** The workspace's changes since its branch left the base branch (or against HEAD). */
+  reviewDiff: (workspaceId: string) => Promise<{
+    base: string;
+    baseLabel: string;
+    branch: string;
+    files: FileDiff[];
+    uncommitted: number;
+    truncated?: boolean;
+    ghAvailable: boolean;
+  }>;
+  reviewCommit: (workspaceId: string, message: string) => Promise<void>;
+  reviewPush: (workspaceId: string) => Promise<void>;
+  /** `gh pr create --fill`; resolves to the pull request's URL. */
+  reviewOpenPr: (workspaceId: string) => Promise<{ url: string }>;
+  /** Drops uncommitted changes and new files; commits stay. */
+  reviewDiscard: (workspaceId: string) => Promise<void>;
 
   // E13: file explorer
   /** One folder's entries (folders first, with git status); `rel` '' is the workspace folder. */
@@ -238,6 +257,11 @@ const api: UnimuxApi = {
   closeWorktreeWorkspace: (workspaceId, opts) => ipcRenderer.invoke('worktree:close-workspace', workspaceId, opts),
   pickFolder: (defaultPath, title) => ipcRenderer.invoke('sys:pick-folder', defaultPath, title),
   openFolder: (folder) => ipcRenderer.invoke('folders:open', folder),
+  reviewDiff: (workspaceId) => ipcRenderer.invoke('review:diff', workspaceId),
+  reviewCommit: (workspaceId, message) => ipcRenderer.invoke('review:commit', workspaceId, message),
+  reviewPush: (workspaceId) => ipcRenderer.invoke('review:push', workspaceId),
+  reviewOpenPr: (workspaceId) => ipcRenderer.invoke('review:open-pr', workspaceId),
+  reviewDiscard: (workspaceId) => ipcRenderer.invoke('review:discard', workspaceId),
   listFolder: (root, rel) => ipcRenderer.invoke('fs:list', root, rel),
   createEntry: (root, relDir, name, kind) => ipcRenderer.invoke('fs:create', root, relDir, name, kind),
   renameEntry: (root, rel, newName) => ipcRenderer.invoke('fs:rename', root, rel, newName),

@@ -280,6 +280,12 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'fs:rename': [req(str(4096)), req(str(4096)), req(str(255))],
   'fs:watch': [req((v) => Array.isArray(v) && v.length <= 8 && v.every((x) => typeof x === 'string' && x.length <= 4096))],
   'agents:start-here': [req(str(4096)), req(str(64))],
+  // E1: git runs in the workspace's own folder.
+  'review:diff': [id],
+  'review:commit': [id, req(str(20000))],
+  'review:push': [id],
+  'review:open-pr': [id],
+  'review:discard': [id],
   'sys:trash-item': [req(str(4096))],
   'sys:reveal-path': [req(str(4096))],
   'sys:open-in-editor': [req(str(4096)), opt(int(1, 10_000_000)), opt(int(1, 100_000))],

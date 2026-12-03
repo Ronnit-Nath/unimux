@@ -55,5 +55,10 @@ export const HOST_METHOD_NAMES: readonly string[] = [
   'fs:rename',
   'fs:watch',
   'agents:start-here',
+  'review:diff',
+  'review:commit',
+  'review:push',
+  'review:open-pr',
+  'review:discard',
   'client:focus',
 ];

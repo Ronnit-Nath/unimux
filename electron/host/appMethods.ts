@@ -5,6 +5,8 @@ import { restartSurface } from '../main/restartSurface';
 import type { ControlConnection } from '../main/controlServer';
 import { closeWorktreeWorkspace, createWorktreeAgent, worktreeWorkspaceStatus } from './worktreeActions';
 import { installedAgents } from '../main/agentInstall';
+import { reviewCommit, reviewDiff, reviewDiscard, reviewOpenPr, reviewPush } from '../main/reviewGit';
+import { explorerRoot } from '../../src/shared/fileTree';
 
 export { HOST_METHOD_NAMES } from './methodNames';
 
@@ -13,6 +15,12 @@ type Method = (conn: ControlConnection, ...params: any[]) => unknown;
 
 export function createAppMethods(core: HostCore): Record<string, Method> {
   const { mux, pty, paneStates, hub } = core;
+  /** E1: the folder a review runs git in (the worktree, else the workspace's folder) and its base branch. */
+  const reviewTarget = (workspaceId: string) => {
+    const ws = mux.getWorkspace(workspaceId);
+    if (!ws || ws.id !== workspaceId) throw new Error('Workspace not found');
+    return { folder: explorerRoot(ws), baseBranch: ws.worktree?.baseBranch };
+  };
   const methods: Record<string, Method> = {
     'mux:get-state': () => mux.getSnapshot(),
 
@@ -126,6 +134,16 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'fs:rename': (_c, root: string, rel: string, newName: string) => core.fileTree.rename(root, rel, newName),
     'fs:watch': (_c, roots: string[]) => core.watchFolders(roots),
     'agents:start-here': (_c, cwd: string, agentId: string) => core.startAgentHere(cwd, agentId),
+
+    // E1: review an agent's work (git in the workspace's folder; see reviewGit.ts).
+    'review:diff': (_c, workspaceId: string) => {
+      const t = reviewTarget(workspaceId);
+      return reviewDiff(t.folder, t.baseBranch);
+    },
+    'review:commit': (_c, workspaceId: string, message: string) => reviewCommit(reviewTarget(workspaceId).folder, message),
+    'review:push': (_c, workspaceId: string) => reviewPush(reviewTarget(workspaceId).folder),
+    'review:open-pr': (_c, workspaceId: string) => reviewOpenPr(reviewTarget(workspaceId).folder),
+    'review:discard': (_c, workspaceId: string) => reviewDiscard(reviewTarget(workspaceId).folder),
 
     // E0: which agents' commands are on PATH (the New Agent dialog dims the others).
     'agents:check-installed': () => installedAgents(mux.getSettings().agents),
