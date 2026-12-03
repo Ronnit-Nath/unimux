@@ -52,6 +52,15 @@ const workspaceDefs: ShortcutDef[] = Array.from({ length: 9 }, (_, i) => ({
   defaults: [`Ctrl+${i + 1}`],
 }));
 
+/** E11: Alt+1..9 jumps to pane 1..9 of the workspace (layout order). */
+const paneDefs: ShortcutDef[] = Array.from({ length: 9 }, (_, i) => ({
+  action: `focus-pane-${i + 1}`,
+  label: `Go to Pane ${i + 1}`,
+  group: 'Panes & Tabs' as const,
+  scope: 'app' as const,
+  defaults: [`Alt+${i + 1}`],
+}));
+
 export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // General
   { action: 'command-palette', label: 'Command Palette', group: 'General', scope: 'app', defaults: ['Ctrl+Shift+P', 'Ctrl+K'] },
@@ -85,10 +94,17 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { action: 'next-surface', label: 'Next Tab', group: 'Panes & Tabs', scope: 'app', defaults: ['Ctrl+Tab'] },
   { action: 'prev-surface', label: 'Previous Tab', group: 'Panes & Tabs', scope: 'app', defaults: ['Ctrl+Shift+Tab'] },
   { action: 'toggle-zoom', label: 'Zoom / Restore Pane', group: 'Panes & Tabs', scope: 'app', defaults: ['Ctrl+Shift+Z'] },
+  { action: 'close-pane', label: 'Close Pane (all its tabs)', group: 'Panes & Tabs', scope: 'app', defaults: ['Ctrl+Shift+W'] },
+  { action: 'resize-pane-left', label: 'Resize Pane: Divider Left', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+Shift+ArrowLeft'] },
+  { action: 'resize-pane-right', label: 'Resize Pane: Divider Right', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+Shift+ArrowRight'] },
+  { action: 'resize-pane-up', label: 'Resize Pane: Divider Up', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+Shift+ArrowUp'] },
+  { action: 'resize-pane-down', label: 'Resize Pane: Divider Down', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+Shift+ArrowDown'] },
   { action: 'focus-left', label: 'Focus Pane Left', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+ArrowLeft'] },
   { action: 'focus-right', label: 'Focus Pane Right', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+ArrowRight'] },
   { action: 'focus-up', label: 'Focus Pane Up', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+ArrowUp'] },
   { action: 'focus-down', label: 'Focus Pane Down', group: 'Panes & Tabs', scope: 'app', defaults: ['Alt+ArrowDown'] },
+
+  ...paneDefs,
 
   // Terminal
   { action: 'find-in-terminal', label: 'Find in Terminal', group: 'Terminal', scope: 'app', defaults: ['Ctrl+Shift+F'] },

@@ -243,6 +243,13 @@ export const IPC_SCHEMAS: Record<string, ArgSpec[]> = {
   'mux:equalize-splits': [opt(str(128))],
   'mux:toggle-zoom': [opt(str(128)), opt(str(128))],
   'mux:swap-panes': [id, id, id],
+  'mux:rename-pane': [id, id, req(str(200))],
+  'mux:set-pane-pinned': [id, id, req(bool)],
+  'mux:duplicate-pane': [id, id],
+  'mux:move-pane': [id, id, id],
+  'mux:resize-pane': [req(oneOf('left', 'right', 'up', 'down'))],
+  'mux:focus-pane-index': [req(int(0, 8))],
+  'pane:scrollback': [id],
   // The patch itself is filtered by sanitizeRendererSurfacePatch.
   'mux:update-surface': [id, req(isRecord)],
   'mux:rename-surface': [id, title],

@@ -277,12 +277,13 @@ Electron + React + TypeScript + xterm.js + node-pty.
     - `unimux wait --pane <id> --state waiting|done` (blocks until that state)
     - `unimux list --json`
 
-- [ ] **E11. Pane and workspace basics**
+- [x] **E11. Pane and workspace basics**
   - [x] Swap panes by dragging (exists).
   - [x] Colour-tag workspaces (exists).
-  - Rename panes (tabs can already be renamed), pin a pane, duplicate a pane (same folder and shell), move a pane to another workspace.
-  - Drag a file onto a pane to paste its quoted path.
-  - Export a pane's scrollback to a `.txt` file.
+  - [x] Rename panes (tabs can already be renamed), pin a pane, duplicate a pane (same folder and shell), move a pane to another workspace.
+  - [x] Drag a file onto a pane to paste its quoted path (built with E13).
+  - [x] Export a pane's scrollback to a `.txt` file.
+  - [x] Keys: `Ctrl+Shift+W` close pane, `Alt+Shift+Arrows` resize pane, `Alt+1`–`9` jump to pane.
 
 - [ ] **E12. Accessibility**
   - Screen reader announcements for state changes ("api-refactor is waiting: apply edit?").

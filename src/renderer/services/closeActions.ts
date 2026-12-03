@@ -1,6 +1,7 @@
-import { collectPanes, collectSurfaceIds } from '@shared/splitTree';
+import { collectPanes, collectSurfaceIds, findPaneBySurfaceId } from '@shared/splitTree';
 import { closeFolderWork } from '@shared/folders';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { pinnedReason } from './paneActions';
 
 /**
  * D1: closing a worktree workspace asks whether to keep or remove its worktree. Every close the
@@ -25,11 +26,19 @@ export function requestCloseWorkspace(workspaceId: string): void {
 /** Closing a workspace's last tab closes the workspace, so a worktree workspace asks first. */
 export function requestCloseSurface(surfaceId: string): void {
   const ws = workspaceOf((ids) => ids.includes(surfaceId));
+  // E11: a pinned pane keeps its last tab.
+  const pane = ws ? findPaneBySurfaceId(ws.root, surfaceId) : null;
+  if (ws && pane && pane.surfaceIds.length === 1) {
+    const why = pinnedReason(ws.id, pane.id);
+    if (why) return void useMuxStore.getState().showNotice(why);
+  }
   if (ws?.worktree && collectSurfaceIds(ws.root).length === 1) ask(ws.id);
   else void window.unimux.closeSurface(surfaceId);
 }
 
 export function requestClosePane(workspaceId: string, paneId: string): void {
+  const why = pinnedReason(workspaceId, paneId);
+  if (why) return void useMuxStore.getState().showNotice(why);
   const ws = useMuxStore.getState().snapshot?.workspaces.find((w) => w.id === workspaceId);
   if (ws?.worktree && collectPanes(ws.root).length === 1) ask(ws.id);
   else void window.unimux.closePane(workspaceId, paneId);

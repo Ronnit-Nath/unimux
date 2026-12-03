@@ -98,6 +98,10 @@ export interface PaneNode {
   id: string;
   surfaceIds: string[];
   activeSurfaceId: string;
+  /** E11: a name the user gave the pane (shown in its header). */
+  customTitle?: string;
+  /** E11: a pinned pane (and its last tab) can't be closed until it's unpinned. */
+  pinned?: boolean;
 }
 
 export interface SplitNode {

@@ -26,7 +26,7 @@ import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
 import { ipcErrorMessage } from './services/ipcError';
 import { resolveLinkPath } from '@shared/fileLinks';
-import { requestCloseSurface } from './services/closeActions';
+import { requestClosePane, requestCloseSurface } from './services/closeActions';
 import { terminalRegistry } from './services/terminalRegistry';
 import { useRestoreTerminalFocus } from './hooks/useRestoreTerminalFocus';
 import { useShallow } from 'zustand/react/shallow';
@@ -153,6 +153,12 @@ export const App: React.FC = () => {
         void window.unimux.createWorkspace();
       } else if (action === 'search-all') {
         state.setSearchAllOpen(!state.searchAllOpen);
+      } else if (action === 'close-pane') {
+        if (activeWs && activePane) requestClosePane(activeWs.id, activePane.id);
+      } else if (action.startsWith('resize-pane-')) {
+        void window.unimux.resizePane(action.slice('resize-pane-'.length) as 'left' | 'right' | 'up' | 'down');
+      } else if (action.startsWith('focus-pane-')) {
+        void window.unimux.focusPaneIndex(Number(action.slice('focus-pane-'.length)) - 1);
       } else if (action === 'stop-broadcast') {
         stopBroadcast();
       } else if (action === 'toggle-explorer') {

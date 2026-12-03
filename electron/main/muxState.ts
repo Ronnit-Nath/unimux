@@ -19,6 +19,9 @@ import {
   splitPane,
   swapPanesInTree,
   updateSplitRatio,
+  insertPaneBeside,
+  resizePaneInTree,
+  updatePaneInTree,
 } from '../../src/shared/splitTree';
 import { nextSurfaceInState } from '../../src/shared/paneStates';
 import { autoTerminalTitle, isShellDefaultTitle, shellLabel } from '../../src/shared/terminalTitle';
@@ -33,6 +36,7 @@ import type {
   LogEntry,
   MuxStateSnapshot,
   NotificationItem,
+  PaneNode,
   ShellProfile,
   SplitDirection,
   SplitOrientation,
@@ -417,6 +421,77 @@ export class MuxStateManager extends EventEmitter {
     this.emitChanged();
   }
 
+  // ---- E11: pane basics ----
+
+  private paneOf(workspaceId: string, paneId: string): { ws: Workspace; pane: PaneNode } {
+    const ws = this.workspaces.find((w) => w.id === workspaceId);
+    const pane = ws ? findPane(ws.root, paneId) : null;
+    if (!ws || !pane) throw new Error('Pane not found');
+    return { ws, pane };
+  }
+
+  renamePane(workspaceId: string, paneId: string, title: string): void {
+    const { ws } = this.paneOf(workspaceId, paneId);
+    const name = title.trim().slice(0, 80);
+    this.replaceWorkspace({ ...ws, root: updatePaneInTree(ws.root, paneId, { customTitle: name || undefined }) });
+  }
+
+  setPanePinned(workspaceId: string, paneId: string, pinned: boolean): void {
+    const { ws } = this.paneOf(workspaceId, paneId);
+    this.replaceWorkspace({ ...ws, root: updatePaneInTree(ws.root, paneId, { pinned: pinned || undefined }) });
+  }
+
+  /** A new pane to the right: a shell in the same folder and shell profile, or the same page. */
+  duplicatePane(workspaceId: string, paneId: string): { paneId: string; surfaceId: string } | null {
+    const { pane } = this.paneOf(workspaceId, paneId);
+    const s = this.surfaces[pane.activeSurfaceId];
+    if (!s) return null;
+    const res =
+      s.type === 'browser'
+        ? this.splitWorkspacePane({ workspaceId, paneId, orientation: 'right', surfaceType: 'browser', url: s.url })
+        : this.splitWorkspacePane({ workspaceId, paneId, orientation: 'right', cwd: s.cwd, shellProfileId: s.shellProfileId });
+    return res ? { paneId: res.newPaneId, surfaceId: res.surface.id } : null;
+  }
+
+  /** Moves a pane with its tabs (programs keep running) next to the target workspace's focused pane. */
+  movePane(workspaceId: string, paneId: string, targetWorkspaceId: string): void {
+    const { ws, pane } = this.paneOf(workspaceId, paneId);
+    if (workspaceId === targetWorkspaceId) throw new Error('The pane is already in that workspace');
+    const target = this.workspaces.find((w) => w.id === targetWorkspaceId);
+    if (!target) throw new Error('Workspace not found');
+    const { root: rest, fallbackPaneId } = removePaneFromTree(ws.root, paneId);
+    if (!rest) throw new Error("It's the workspace's only pane: there's nothing to move it out of");
+    const placed = insertPaneBeside(target.root, target.focusedPaneId, 'right', pane);
+    if (!placed) throw new Error('Could not place the pane');
+    const now = Date.now();
+    this.workspaces = this.workspaces.map((w) => {
+      if (w.id === ws.id) return { ...w, root: rest, focusedPaneId: fallbackPaneId ?? collectPanes(rest)[0].id, zoomedPaneId: w.zoomedPaneId === paneId ? null : w.zoomedPaneId, updatedAt: now };
+      if (w.id === target.id) return { ...w, root: placed, focusedPaneId: paneId, zoomedPaneId: null, updatedAt: now };
+      return w;
+    });
+    this.activeWorkspaceId = target.id;
+    this.recomputeUnreadCount(ws.id);
+    this.recomputeUnreadCount(target.id);
+    this.emitChanged();
+  }
+
+  /** Alt+1..9: pane N (from 0) of the active workspace, in layout order. */
+  focusPaneByIndex(index: number): boolean {
+    const ws = this.getActiveWorkspace();
+    const pane = ws ? collectPanes(ws.root)[index] : undefined;
+    return pane ? this.focusPane(ws.id, pane.id) : false;
+  }
+
+  /** Alt+Shift+Arrows: the divider beside the focused pane. */
+  resizePane(direction: FocusDirection, workspaceId?: string, paneId?: string): boolean {
+    const ws = this.getWorkspace(workspaceId);
+    if (!ws) return false;
+    const next = resizePaneInTree(ws.root, paneId ?? ws.focusedPaneId, direction);
+    if (!next) return false;
+    this.replaceWorkspace({ ...ws, root: next });
+    return true;
+  }
+
   getShellProfiles(): ShellProfile[] {
     return this.shellProfiles;
   }
@@ -718,9 +793,12 @@ export class MuxStateManager extends EventEmitter {
     this.selectSurface(pane.surfaceIds[nextIdx]);
   }
 
-  closeSurface(surfaceId: string): { closed: boolean; closedWorkspace?: boolean } {
+  closeSurface(surfaceId: string): { closed: boolean; closedWorkspace?: boolean; pinned?: boolean } {
     const ws = this.getWorkspaceForSurface(surfaceId);
     if (!ws) return { closed: false };
+    // E11: a pinned pane keeps at least its last tab.
+    const owner = findPaneBySurfaceId(ws.root, surfaceId);
+    if (owner?.pinned && owner.surfaceIds.length === 1) return { closed: false, pinned: true };
 
     const { root: nextRoot, fallbackPaneId } = removeSurfaceFromTree(ws.root, surfaceId);
     delete this.surfaces[surfaceId];
@@ -761,6 +839,7 @@ export class MuxStateManager extends EventEmitter {
     if (!ws) return [];
     const pane = findPane(ws.root, paneId);
     if (!pane) return [];
+    if (pane.pinned) throw new Error(`${pane.customTitle ?? 'This pane'} is pinned: unpin it to close it`);
     const removedIds = [...pane.surfaceIds];
 
     const { root: nextRoot, fallbackPaneId } = removePaneFromTree(ws.root, paneId);

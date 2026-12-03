@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PaneMenu } from './PaneMenu';
 import { BroadcastToggle } from './BroadcastBanner';
 import {
   Columns2,
@@ -10,6 +11,8 @@ import {
   ShieldAlert,
   Terminal as TerminalIcon,
   X,
+  MoreHorizontal,
+  Pin,
 } from 'lucide-react';
 import type { PaneNode, Surface } from '@shared/types';
 import { useMuxStore } from '@renderer/store/useMuxStore';
@@ -40,6 +43,7 @@ export const PaneView: React.FC<Props> = ({
   const [editingSurfaceId, setEditingSurfaceId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [dragOver, setDragOver] = useState(false);
+  const [paneMenu, setPaneMenu] = useState<{ x: number; y: number } | null>(null);
 
   const paneSurfaces: Surface[] = pane.surfaceIds
     .map((id) => surfaces[id])
@@ -110,6 +114,13 @@ export const PaneView: React.FC<Props> = ({
           flexShrink: 0,
         }}
       >
+        {/* E11: the pane's own name and pin */}
+        {(pane.customTitle || pane.pinned) && (
+          <span style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+            {pane.pinned && <Pin size={11} aria-label="Pinned" style={{ color: 'var(--accent)' }} />}
+            {pane.customTitle && <span className="pane-name" title={pane.customTitle}>{pane.customTitle}</span>}
+          </span>
+        )}
         {/* Surface Tabs */}
         <div
           style={{
@@ -334,6 +345,21 @@ export const PaneView: React.FC<Props> = ({
               {isZoomed ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
             </button>
           )}
+          <button
+            type="button"
+            className="icon-btn"
+            title="Pane menu"
+            aria-label="Pane menu"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              setPaneMenu({ x: Math.max(8, r.right - 260), y: r.bottom + 4 });
+            }}
+          >
+            <MoreHorizontal size={13} />
+          </button>
+          {paneMenu && <PaneMenu workspaceId={workspaceId} paneId={pane.id} x={paneMenu.x} y={paneMenu.y} onClose={() => setPaneMenu(null)} />}
           {totalPanes > 1 && (
             <button
               type="button"

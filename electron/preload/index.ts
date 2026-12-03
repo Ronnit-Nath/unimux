@@ -129,6 +129,15 @@ export interface UnimuxApi {
   activityGet: (surfaceId: string) => Promise<ActivityEntry[]>;
   /** E9/E11: asks where to save `text` (a Save dialog, `defaultName` in Downloads); the path, or null when cancelled. */
   saveText: (defaultName: string, text: string) => Promise<string | null>;
+  /** E11: pane basics. */
+  renamePane: (workspaceId: string, paneId: string, title: string) => Promise<void>;
+  setPanePinned: (workspaceId: string, paneId: string, pinned: boolean) => Promise<void>;
+  duplicatePane: (workspaceId: string, paneId: string) => Promise<{ paneId: string; surfaceId: string } | null>;
+  movePane: (workspaceId: string, paneId: string, targetWorkspaceId: string) => Promise<void>;
+  resizePane: (direction: FocusDirection) => Promise<void>;
+  focusPaneIndex: (index: number) => Promise<void>;
+  /** The host's copy of a terminal (up to 5000 lines) as plain text. */
+  paneScrollback: (surfaceId: string) => Promise<string>;
   /** E10: runs an automation's command once with sample event data. */
   testAutomation: (def: { event: string; command: string }) => Promise<{ code: number | null; output: string; timedOut: boolean; error?: string }>;
   /** A shell in that folder, split right of the focused pane. */
@@ -309,6 +318,13 @@ const api: UnimuxApi = {
   dismissPortOffer: (workspaceId, port) => ipcRenderer.invoke('ports:dismiss-offer', workspaceId, port),
   activityGet: (surfaceId) => ipcRenderer.invoke('activity:get', surfaceId),
   saveText: (defaultName, text) => ipcRenderer.invoke('sys:save-text', defaultName, text),
+  renamePane: (workspaceId, paneId, title) => ipcRenderer.invoke('mux:rename-pane', workspaceId, paneId, title),
+  setPanePinned: (workspaceId, paneId, pinned) => ipcRenderer.invoke('mux:set-pane-pinned', workspaceId, paneId, pinned),
+  duplicatePane: (workspaceId, paneId) => ipcRenderer.invoke('mux:duplicate-pane', workspaceId, paneId),
+  movePane: (workspaceId, paneId, target) => ipcRenderer.invoke('mux:move-pane', workspaceId, paneId, target),
+  resizePane: (direction) => ipcRenderer.invoke('mux:resize-pane', direction),
+  focusPaneIndex: (index) => ipcRenderer.invoke('mux:focus-pane-index', index),
+  paneScrollback: (surfaceId) => ipcRenderer.invoke('pane:scrollback', surfaceId),
   testAutomation: (def) => ipcRenderer.invoke('automation:test', def),
   onBrowserReload: (cb) => {
     const handler = (_: Electron.IpcRendererEvent, port: number) => cb(port);

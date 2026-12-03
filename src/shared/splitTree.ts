@@ -1,4 +1,4 @@
-import type { FocusDirection, LayoutNode, PaneNode, SplitDirection, SplitOrientation } from './types';
+import type { FocusDirection, LayoutNode, PaneNode, SplitDirection, SplitNode, SplitOrientation } from './types';
 
 let counter = 0;
 export function createId(prefix: string): string {
@@ -326,4 +326,67 @@ export function cyclePaneFocus(root: LayoutNode, currentPaneId: string, step: 1 
   if (idx === -1) return panes[0].id;
   const nextIdx = (idx + step + panes.length) % panes.length;
   return panes[nextIdx].id;
+}
+
+/**
+ * E11: Alt+Shift+Arrows. Moves the divider beside the pane toward `direction` by `step`: the
+ * one on that side of the pane when there is one, else the nearest one of that orientation.
+ * Null when no divider runs that way.
+ */
+export function resizePaneInTree(root: LayoutNode, paneId: string, direction: FocusDirection, step = 0.05): LayoutNode | null {
+  const want: SplitDirection = direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical';
+  const towardSecond = direction === 'right' || direction === 'down';
+  const path: { split: SplitNode; inFirst: boolean }[] = [];
+  const find = (node: LayoutNode): boolean => {
+    if (node.kind === 'pane') return node.id === paneId;
+    if (find(node.first)) {
+      path.push({ split: node, inFirst: true });
+      return true;
+    }
+    if (find(node.second)) {
+      path.push({ split: node, inFirst: false });
+      return true;
+    }
+    return false;
+  };
+  if (!find(root)) return null;
+  // path is innermost first.
+  const candidates = path.filter((p) => p.split.direction === want);
+  const pick = candidates.find((p) => p.inFirst === towardSecond) ?? candidates[0];
+  if (!pick) return null;
+  const ratio = Math.min(0.88, Math.max(0.12, pick.split.ratio + (towardSecond ? step : -step)));
+  return updateSplitRatio(root, pick.split.id, Math.round(ratio * 1000) / 1000);
+}
+
+/** E11: puts an existing pane (with its tabs) next to another, like a split. */
+export function insertPaneBeside(root: LayoutNode, targetPaneId: string, orientation: SplitOrientation, pane: PaneNode): LayoutNode | null {
+  const direction: SplitDirection = orientation === 'left' || orientation === 'right' ? 'horizontal' : 'vertical';
+  const putFirst = orientation === 'left' || orientation === 'up';
+  let done = false;
+  const transform = (node: LayoutNode): LayoutNode => {
+    if (done) return node;
+    if (node.kind === 'pane') {
+      if (node.id !== targetPaneId) return node;
+      done = true;
+      return { kind: 'split', id: createId('split'), direction, ratio: 0.5, first: putFirst ? pane : node, second: putFirst ? node : pane };
+    }
+    const first = transform(node.first);
+    const second = transform(node.second);
+    return first === node.first && second === node.second ? node : { ...node, first, second };
+  };
+  const next = transform(root);
+  return done ? next : null;
+}
+
+/** E11: changes one pane's own fields (name, pinned). */
+export function updatePaneInTree(root: LayoutNode, paneId: string, patch: Partial<Pick<PaneNode, 'customTitle' | 'pinned'>>): LayoutNode {
+  if (root.kind === 'pane') {
+    if (root.id !== paneId) return root;
+    const next: PaneNode = { ...root, ...patch };
+    for (const k of Object.keys(patch) as (keyof typeof patch)[]) if (patch[k] === undefined) delete next[k];
+    return next;
+  }
+  const first = updatePaneInTree(root.first, paneId, patch);
+  const second = updatePaneInTree(root.second, paneId, patch);
+  return first === root.first && second === root.second ? root : { ...root, first, second };
 }

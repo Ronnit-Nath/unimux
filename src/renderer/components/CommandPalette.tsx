@@ -24,14 +24,21 @@ import {
   Radio,
   FileJson,
   FileOutput,
+  Copy,
+  Pin,
+  X,
+  Download,
+  FolderInput,
 } from 'lucide-react';
 import { shortcutHint } from '@shared/shortcuts';
 import { THEMES } from '@shared/themes';
 import { useMuxStore } from '@renderer/store/useMuxStore';
+import { requestClosePane } from '@renderer/services/closeActions';
 import { findPane } from '@shared/splitTree';
 import { openRecipePicker, saveWorkspaceRecipe } from '@renderer/services/recipeActions';
 import { startBroadcastChoice } from '@renderer/services/broadcast';
 import { sendSnippet } from '@renderer/services/snippets';
+import { exportScrollback, reportPaneError } from '@renderer/services/paneActions';
 import { requestCloseFolder, requestCloseWorkspace } from '@renderer/services/closeActions';
 import { addFolderPicker, openFolderPath, openFolderPicker } from '@renderer/services/folderActions';
 import { folderName } from '@shared/worktrees';
@@ -325,6 +332,32 @@ export const CommandPalette: React.FC = () => {
         run: () => void window.unimux.selectWorkspace(ws.id),
       });
     });
+
+    // E11: the focused pane's actions.
+    const focusedPane = activeWs ? findPane(activeWs.root, activeWs.focusedPaneId) : null;
+    if (activeWs && focusedPane) {
+      const wsId = activeWs.id;
+      const paneId = focusedPane.id;
+      const report = (p: Promise<unknown>) => p.catch(reportPaneError);
+      base.push(
+        { id: 'pane-duplicate', label: 'Duplicate Pane', category: 'Pane', icon: <Copy size={14} />, run: () => void report(window.unimux.duplicatePane(wsId, paneId)) },
+        {
+          id: 'pane-pin',
+          label: focusedPane.pinned ? 'Unpin Pane' : "Pin Pane (can't be closed)",
+          category: 'Pane',
+          icon: <Pin size={14} />,
+          run: () => void report(window.unimux.setPanePinned(wsId, paneId, !focusedPane.pinned)),
+        },
+        { id: 'pane-close', label: 'Close Pane', category: 'Pane', shortcut: hint('close-pane'), icon: <X size={14} />, run: () => requestClosePane(wsId, paneId) },
+      );
+      if (snapshot.surfaces[focusedPane.activeSurfaceId]?.type === 'terminal') {
+        base.push({ id: 'pane-export', label: 'Export Scrollback…', category: 'Pane', icon: <Download size={14} />, run: () => void exportScrollback(focusedPane.activeSurfaceId) });
+      }
+      for (const w of snapshot.workspaces) {
+        if (w.id === wsId) continue;
+        base.push({ id: `pane-move-${w.id}`, label: `Move Pane to ${w.customTitle ?? w.title}`, category: 'Pane', icon: <FolderInput size={14} />, run: () => void report(window.unimux.movePane(wsId, paneId, w.id)) });
+      }
+    }
 
     // E8: snippets go to the focused pane, or every pane chosen for broadcast input.
     for (const snippet of snapshot.settings.snippets ?? []) {

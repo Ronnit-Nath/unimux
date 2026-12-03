@@ -102,6 +102,14 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'mux:equalize-splits': (_c, workspaceId?: string) => void mux.equalizeWorkspaceSplits(workspaceId),
     'mux:toggle-zoom': (_c, workspaceId?: string, paneId?: string) => void mux.toggleZoomPane(workspaceId, paneId),
     'mux:swap-panes': (_c, workspaceId: string, a: string, b: string) => void mux.swapPanes(workspaceId, a, b),
+    // E11: pane basics.
+    'mux:rename-pane': (_c, workspaceId: string, paneId: string, title: string) => void mux.renamePane(workspaceId, paneId, title),
+    'mux:set-pane-pinned': (_c, workspaceId: string, paneId: string, pinned: boolean) => void mux.setPanePinned(workspaceId, paneId, pinned),
+    'mux:duplicate-pane': (_c, workspaceId: string, paneId: string) => mux.duplicatePane(workspaceId, paneId),
+    'mux:move-pane': (_c, workspaceId: string, paneId: string, target: string) => void mux.movePane(workspaceId, paneId, target),
+    'mux:resize-pane': (_c, direction: FocusDirection) => void mux.resizePane(direction),
+    'mux:focus-pane-index': (_c, index: number) => void mux.focusPaneByIndex(index),
+    'pane:scrollback': (_c, surfaceId: string) => pty.readScreen(surfaceId, 100_000),
     // Browser navigation state only; grants and other fields can't be set this way.
     'mux:update-surface': (_c, surfaceId: string, patch: unknown) =>
       void mux.updateSurface(surfaceId, sanitizeRendererSurfacePatch(patch)),
