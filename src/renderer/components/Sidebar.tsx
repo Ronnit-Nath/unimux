@@ -148,6 +148,8 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
+      data-region="sidebar"
+      aria-label="Sidebar"
       ref={sidebarRef}
       style={{
         width,
@@ -481,6 +483,27 @@ const WorkspaceCard: React.FC<CardProps> = ({
 
   return (
     <div
+      // E12: a button for the keyboard: Enter/Space switches, Up/Down move, F2 renames.
+      data-workspace-card={workspace.id}
+      role="button"
+      tabIndex={0}
+      aria-current={isActive ? 'true' : undefined}
+      aria-label={`Workspace ${index + 1}: ${workspace.customTitle ?? workspace.title}, ${panesCount} pane${panesCount === 1 ? '' : 's'}${workspace.unreadCount > 0 ? `, ${workspace.unreadCount} unread` : ''}`}
+      onKeyDown={(e) => {
+        if (isEditing || e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect();
+        } else if (e.key === 'F2') {
+          e.preventDefault();
+          onStartRename();
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const cards = [...document.querySelectorAll<HTMLElement>('[data-workspace-card]')];
+          const i = cards.indexOf(e.currentTarget);
+          cards[Math.max(0, Math.min(cards.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+        }
+      }}
       draggable={!isEditing}
       onDragStart={onDragStart}
       onDragOver={onDragOver}

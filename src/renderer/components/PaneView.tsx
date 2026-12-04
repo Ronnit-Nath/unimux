@@ -121,8 +121,10 @@ export const PaneView: React.FC<Props> = ({
             {pane.customTitle && <span className="pane-name" title={pane.customTitle}>{pane.customTitle}</span>}
           </span>
         )}
-        {/* Surface Tabs */}
+        {/* Surface Tabs (E12: a tab list: Left/Right pick a tab, F2 renames, Delete closes) */}
         <div
+          role="tablist"
+          aria-label={`Tabs: ${pane.customTitle ?? (activeSurface ? (activeSurface.customTitle ?? activeSurface.title) : 'pane')}`}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -138,6 +140,30 @@ export const PaneView: React.FC<Props> = ({
             return (
               <div
                 key={surf.id}
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                data-tab={surf.id}
+                onKeyDown={(e) => {
+                  if (isEditing || e.target !== e.currentTarget) return;
+                  const i = paneSurfaces.findIndex((s) => s.id === surf.id);
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const next = paneSurfaces[(i + (e.key === 'ArrowRight' ? 1 : paneSurfaces.length - 1)) % paneSurfaces.length];
+                    void window.unimux.selectSurface(next.id);
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus());
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    void window.unimux.selectSurface(surf.id);
+                  } else if (e.key === 'F2') {
+                    e.preventDefault();
+                    setEditingSurfaceId(surf.id);
+                    setDraftTitle(surf.customTitle ?? surf.title);
+                  } else if (e.key === 'Delete') {
+                    e.preventDefault();
+                    requestCloseSurface(surf.id);
+                  }
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   void window.unimux.selectSurface(surf.id);

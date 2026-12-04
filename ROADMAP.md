@@ -285,7 +285,7 @@ Electron + React + TypeScript + xterm.js + node-pty.
   - [x] Export a pane's scrollback to a `.txt` file.
   - [x] Keys: `Ctrl+Shift+W` close pane, `Alt+Shift+Arrows` resize pane, `Alt+1`–`9` jump to pane.
 
-- [ ] **E12. Accessibility**
+- [x] **E12. Accessibility**
   - Screen reader announcements for state changes ("api-refactor is waiting: apply edit?").
   - Full keyboard access to every panel and dialog.
   - Respect reduced motion.
@@ -380,3 +380,4 @@ Note: the current bindings take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, 
 | `Alt+Shift+Arrows` | Resize pane | E11 |
 | `Alt+1`–`9` | Jump to pane 1–9 in the workspace | E11 |
 | `Esc` | Stop broadcast input (only while broadcast is on) | E7 |
+| `F6` / `Shift+F6` | Next / previous region (title bar, sidebar, panes, status bar) | E12 |

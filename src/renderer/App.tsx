@@ -21,6 +21,9 @@ import { HostUpdateDialog } from './components/HostUpdateDialog';
 import { RecipeDialog } from './components/RecipeDialog';
 import { BroadcastBanner } from './components/BroadcastBanner';
 import { ActivityPanel } from './components/ActivityPanel';
+import { Announcer } from './components/Announcer';
+import { cycleRegion } from './services/regions';
+import { reducedMotion, systemPrefersReducedMotion } from './services/motion';
 import { stopBroadcast } from './services/broadcast';
 import { openFolderPicker } from './services/folderActions';
 import { toggleExplorer } from './services/explorerActions';
@@ -66,6 +69,21 @@ export const App: React.FC = () => {
   // E7: the terminals' key map has Esc = stop broadcast only while it's on.
   const broadcastOn = useMuxStore((s) => s.broadcast?.phase === 'on');
   useEffect(() => terminalRegistry.setBroadcastMode(broadcastOn), [broadcastOn]);
+
+  // E12: reduced motion (Windows' animation effects off, or the setting).
+  const [systemReduce, setSystemReduce] = React.useState(systemPrefersReducedMotion);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!mq) return;
+    const on = () => setSystemReduce(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  const reduce = reducedMotion(systemReduce, snapshot?.settings.reduceMotion === true);
+  useEffect(() => {
+    document.documentElement.dataset.reduceMotion = reduce ? 'on' : 'off';
+    terminalRegistry.setReducedMotion(reduce);
+  }, [reduce]);
 
   const uiFont = snapshot?.settings.uiFont ?? 'default';
   useEffect(() => {
@@ -153,6 +171,8 @@ export const App: React.FC = () => {
         void window.unimux.createWorkspace();
       } else if (action === 'search-all') {
         state.setSearchAllOpen(!state.searchAllOpen);
+      } else if (action === 'focus-next-region' || action === 'focus-prev-region') {
+        cycleRegion(action === 'focus-next-region' ? 1 : -1);
       } else if (action === 'close-pane') {
         if (activeWs && activePane) requestClosePane(activeWs.id, activePane.id);
       } else if (action.startsWith('resize-pane-')) {
@@ -245,7 +265,7 @@ export const App: React.FC = () => {
         </PanelErrorBoundary>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <BroadcastBanner />
-          <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
+          <main data-region="panes" aria-label="Panes" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative' }}>
             {snapshot.workspaces.map((ws) => (
               <WorkspaceView
                 key={ws.id}
@@ -259,6 +279,7 @@ export const App: React.FC = () => {
       <StatusBar />
 
       <Dialogs />
+      <Announcer />
     </div>
   );
 };

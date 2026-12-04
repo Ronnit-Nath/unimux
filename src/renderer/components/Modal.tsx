@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
 /** A centred dialog over a dimmed backdrop. Esc or a click outside closes it (unless `busy`). */
 export const Modal: React.FC<{
   title: string;
@@ -11,6 +13,13 @@ export const Modal: React.FC<{
   children: React.ReactNode;
 }> = ({ title, icon, width = 520, busy, onClose, children }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  // E12: closing gives the keyboard back to what had it (a button, the terminal).
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      if (before && before !== document.body && before.isConnected) before.focus();
+    };
+  }, []);
   useEffect(() => {
     // Focus the first field (or the card) so keys go to the dialog, not the terminal.
     // (A selector list would match in document order, so the marked field is looked up first.)
@@ -28,6 +37,22 @@ export const Modal: React.FC<{
         if (e.key === 'Escape') {
           e.preventDefault();
           close();
+          return;
+        }
+        // E12: Tab and Shift+Tab stay inside the dialog.
+        if (e.key === 'Tab' && cardRef.current) {
+          const items = [...cardRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hasAttribute('disabled'));
+          if (!items.length) return;
+          const first = items[0];
+          const last = items[items.length - 1];
+          const active = document.activeElement;
+          if (e.shiftKey && (active === first || active === cardRef.current)) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && active === last) {
+            e.preventDefault();
+            first.focus();
+          }
         }
       }}
       style={{

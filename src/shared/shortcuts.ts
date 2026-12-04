@@ -76,6 +76,9 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   { action: 'zoom-in', label: 'Font Size Up', group: 'General', scope: 'app', defaults: ['Ctrl+='] },
   { action: 'zoom-out', label: 'Font Size Down', group: 'General', scope: 'app', defaults: ['Ctrl+-'] },
   { action: 'zoom-reset', label: 'Reset Font Size', group: 'General', scope: 'app', defaults: ['Ctrl+0'] },
+  // E12: Tab inside a terminal is the shell's, so F6 moves between the window's regions.
+  { action: 'focus-next-region', label: 'Next Region (title bar, sidebar, panes, status bar)', group: 'General', scope: 'app', defaults: ['F6'] },
+  { action: 'focus-prev-region', label: 'Previous Region', group: 'General', scope: 'app', defaults: ['Shift+F6'] },
 
   // Workspaces
   { action: 'new-workspace', label: 'New Workspace', group: 'Workspaces', scope: 'app', defaults: ['Ctrl+N'] },

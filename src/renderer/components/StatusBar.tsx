@@ -20,7 +20,13 @@ export const StatusBar: React.FC = () => {
   const counts = paneStateCounts(snapshot);
 
   return (
-    <footer className="status-bar">
+    <footer
+      className="status-bar"
+      data-region="statusbar"
+      // E12: F6 can land here even when every count is 0 (its buttons are then disabled).
+      tabIndex={-1}
+      aria-label={`Status: ${ws ? `${ws.customTitle ?? ws.title}, pane ${paneIndex + 1} of ${panes.length}; ` : ''}${PANE_STATES.map((s) => `${counts[s]} ${s}`).join(', ')}`}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: '100%', minWidth: 0 }}>
         <span className="status-mode">{mode}</span>
         {ws && (

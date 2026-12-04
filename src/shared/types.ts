@@ -283,6 +283,10 @@ export interface AppSettings {
   snippets: SnippetDef[];
   /** E10: commands run on agent / port events (empty = none). */
   automations: AutomationDef[];
+  /** E12: tell screen readers when an agent waits, fails or finishes. */
+  announceStates: boolean;
+  /** E12: no animations, even when Windows' animation effects are on. */
+  reduceMotion: boolean;
 }
 
 /** An error the renderer reports to main.log (a panel's error boundary, or an uncaught error). */

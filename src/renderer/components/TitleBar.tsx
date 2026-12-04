@@ -52,6 +52,8 @@ export const TitleBar: React.FC = () => {
 
   return (
     <header
+      data-region="titlebar"
+      aria-label="Title bar"
       className="app-drag"
       style={{
         height: 36,

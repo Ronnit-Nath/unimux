@@ -12,6 +12,7 @@ import type { AppSettings, TerminalSurface, ThemePalette } from '@shared/types';
 import type { WindowsPty } from '@shared/windowsPty';
 import { useMuxStore } from '../store/useMuxStore';
 import { routeTerminalInput } from './broadcast';
+import { effectiveCursorBlink } from './motion';
 
 /** E5: how far from the expected line a jump looks (new output pushes lines up; the window may lag a little). */
 const REVEAL_SEARCH_UP = 500;
@@ -52,6 +53,17 @@ class TerminalRegistry {
   /** E6: Ctrl+click on a file:line link. */
   private onFileLink: ((surfaceId: string, link: FileLink) => void) | null = null;
   private shortcutMap: ShortcutMap = buildShortcutMap();
+  /** E12: reduced motion: no blinking cursor. */
+  private reducedMotion = false;
+
+  setReducedMotion(on: boolean): void {
+    if (on === this.reducedMotion) return;
+    this.reducedMotion = on;
+    if (this.currentSettings) {
+      for (const entry of this.entries.values()) entry.terminal.options.cursorBlink = effectiveCursorBlink(this.currentSettings, on);
+    }
+  }
+
   /** E7: Esc is the stop-broadcast shortcut while broadcast is on (the same mode main uses). */
   private broadcastOn = false;
 
@@ -110,7 +122,7 @@ class TerminalRegistry {
       fontSize: settings.fontSize,
       lineHeight: settings.lineHeight,
       cursorStyle: settings.cursorStyle,
-      cursorBlink: settings.cursorBlink,
+      cursorBlink: effectiveCursorBlink(settings, this.reducedMotion),
       scrollback: settings.scrollback,
       ...(windowsPty ? { windowsPty } : {}),
       theme: theme.terminal,
@@ -378,7 +390,7 @@ class TerminalRegistry {
       entry.terminal.options.fontSize = settings.fontSize;
       entry.terminal.options.lineHeight = settings.lineHeight;
       entry.terminal.options.cursorStyle = settings.cursorStyle;
-      entry.terminal.options.cursorBlink = settings.cursorBlink;
+      entry.terminal.options.cursorBlink = effectiveCursorBlink(settings, this.reducedMotion);
       entry.terminal.options.scrollback = settings.scrollback;
       entry.terminal.options.theme = theme.terminal;
       this.fit(entry.surfaceId);

@@ -295,6 +295,16 @@ export const SettingsModal: React.FC = () => {
                 onChange={(v) => update({ alertFlashFrame: v })}
               />
               <ToggleRow
+                label="Announce agent state changes to screen readers"
+                checked={settings.announceStates}
+                onChange={(v) => update({ announceStates: v })}
+              />
+              <ToggleRow
+                label="Always reduce motion (also follows Windows' animation effects setting)"
+                checked={settings.reduceMotion}
+                onChange={(v) => update({ reduceMotion: v })}
+              />
+              <ToggleRow
                 label="Offer to open new dev servers in a browser split"
                 checked={settings.offerDevServers}
                 onChange={(v) => update({ offerDevServers: v })}
