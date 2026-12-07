@@ -25,8 +25,8 @@ Based on [Electron's security checklist](https://www.electronjs.org/docs/latest/
 | 15 | Don't use `shell.openExternal` with untrusted content | **Pass** | Only URLs that parse as `http:` or `https:` are opened (`isSafeExternalUrl`), so `file:`, `ms-settings:`, UNC paths and the like are refused. |
 | 16 | Use a current version of Electron | **Pass** | Electron 45.6.0, the latest stable release on 2026-12-02. |
 | 17 | Validate the sender of all IPC messages | **Pass** | Every `ipcMain` handler goes through `ipcHandle`/`ipcOn`. These accept only the main frame of the main window showing the app page (`isTrustedIpcSender`), and check the arguments against `IPC_SCHEMAS` (types, enums, sizes, URL policy). Settings and surface patches are also filtered by `sanitizeSettingsPatch` and `sanitizeRendererSurfacePatch`. |
-| 18 | Prefer custom protocols over `file://` | **Fail** | The app page loads from `file://.../dist/index.html`. This is mitigated because the page can't navigate, IPC accepts only that exact file, the renderer is sandboxed with a strict CSP, and browser panes can't load `file:`. Switching to a privileged `app://` scheme is left for packaging (G). |
-| 19 | Check which fuses you can change | **Fail (deferred)** | No fuses are flipped yet. This belongs to packaging (G). Note that `RunAsNode` must stay enabled, because the CLI wrappers use `ELECTRON_RUN_AS_NODE`. |
+| 18 | Prefer custom protocols over `file://` | **Fail** | The app page loads from `file://.../dist/index.html`. This is mitigated because the page can't navigate, IPC accepts only that exact file, the renderer is sandboxed with a strict CSP, and browser panes can't load `file:`. Switching to a privileged `app://` scheme is still open (not part of G1 / v0.9.0). |
+| 19 | Check which fuses you can change | **Pass (G1)** | Packaged builds (`build.electronFuses` in `package.json`): `NODE_OPTIONS` and `--inspect` arguments are ignored, the asar archive's integrity is checked, the app loads only from the asar, and cookies are encrypted. `RunAsNode` stays enabled, because the background host and the CLI wrappers run the bundled binary with `ELECTRON_RUN_AS_NODE`. `GrantFileProtocolExtraPrivileges` stays on while the page loads from `file://` (#18). |
 | 20 | Don't expose Electron APIs to untrusted web content | **Pass** | The preload exposes only the typed `window.unimux` API (`UnimuxApi`), never `ipcRenderer` itself. Webviews get no preload. |
 
 ## Other protections
@@ -36,6 +36,13 @@ Based on [Electron's security checklist](https://www.electronjs.org/docs/latest/
 - **Webview DevTools** can be opened only for webview webContents, never the app window.
 - **Control pipe** (A2): random pipe name, tokens, per-pane permissions, size and rate limits. See `docs/PROTOCOL.md`.
 - **Background host** (C1): the host serves the same pipe with the same tokens. Its host-only commands (`subscribe`, `app.*`, `host.*`) need the app credential; panes get `forbidden`. `app.call` checks its arguments against the same `IPC_SCHEMAS` as the renderer's IPC. On Windows the app starts the host through PowerShell `Start-Process` (ShellExecute), so the host inherits none of the app's handles (sockets, pipes, files). Panes never inherit `ELECTRON_RUN_AS_NODE`.
+
+## Installer and updates (G1)
+
+- **The builds are not code-signed.** Windows SmartScreen warns on first run ("Windows protected your PC": More info, then Run anyway). Check the download against `SHA256SUMS.txt` from the release (`Get-FileHash .\Unimux-Setup-0.9.0.exe`).
+- **Updates** come from the project's GitHub Releases over HTTPS (electron-updater), for installed builds only (not the portable zip). The downloaded installer is checked against the SHA-512 in `latest.yml`. Without a signature there is no publisher check, so the trust rests on the GitHub account that publishes the release. An update is only installed after the user clicks "Restart and Update".
+- **Per-user install** (`%LOCALAPPDATA%\Programs\Unimux` by default), no admin rights. The uninstaller removes the agent hooks and the Explorer entry that point at that install (`electron/main/uninstallCleanup.ts`) and keeps user data in `%APPDATA%\Unimux`.
+- **Agent hooks** in an installed build run `node.exe` from PATH, or `Unimux.exe` itself when Node.js isn't installed, with the CLI in `resources\app.asar.unpacked\bin`. `Unimux.exe` runs only that exact script as a hook (`entryMode.ts`); any other path starts the app.
 
 ## Known limits
 

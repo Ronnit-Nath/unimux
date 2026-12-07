@@ -1,8 +1,15 @@
 {
   "name": "unimux",
-  "version": "1.0.0",
+  "productName": "Unimux",
+  "version": "0.9.0",
   "description": "Unimux — a workspace terminal & browser multiplexer for developers and AI agents",
-  "main": "dist-electron/electron/main/index.js",
+  "author": "Ronnit-Nath",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ronnit-Nath/unimux.git"
+  },
+  "homepage": "https://github.com/Ronnit-Nath/unimux",
+  "main": "dist-electron/electron/main/entry.js",
   "bin": {
     "unimux": "bin/unimux.js"
   },
@@ -13,33 +20,123 @@
     "build": "npm run build:renderer && npm run build:electron",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "test": "vitest run && vitest run --config vitest.race.config.ts"
+    "test": "vitest run && vitest run --config vitest.race.config.ts",
+    "dist": "npm run build && electron-builder --win --x64 --publish never && node scripts/checksums.mjs",
+    "dist:dir": "npm run build && electron-builder --win --x64 --dir --publish never"
   },
   "dependencies": {
-    "@fontsource/jetbrains-mono": "^5.3.0",
     "@lydell/node-pty": "^1.1.0",
-    "@xterm/addon-fit": "^0.10.0",
-    "@xterm/addon-search": "^0.15.0",
     "@xterm/addon-serialize": "^0.13.0",
-    "@xterm/addon-unicode11": "^0.8.0",
-    "@xterm/addon-web-links": "^0.11.0",
-    "@xterm/addon-webgl": "^0.18.0",
     "@xterm/headless": "^5.5.0",
-    "@xterm/xterm": "^5.5.0",
-    "lucide-react": "^0.511.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "zustand": "^5.0.5"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@types/node": "^24.19.4",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-search": "^0.15.0",
+    "@xterm/addon-unicode11": "^0.8.0",
+    "@xterm/addon-web-links": "^0.11.0",
+    "@xterm/addon-webgl": "^0.18.0",
+    "@xterm/xterm": "^5.5.0",
     "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "happy-dom": "^21.0.4",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
-    "vitest": "^3.1.3"
+    "vitest": "^3.1.3",
+    "zustand": "^5.0.5"
+  },
+  "build": {
+    "appId": "com.unimux.app",
+    "productName": "Unimux",
+    "copyright": "Copyright © 2026 Ronnit-Nath",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "bin/**/*",
+      "shell-integration/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "bin/**/*",
+      "shell-integration/**/*",
+      "node_modules/@lydell/**/*"
+    ],
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "Unimux",
+      "artifactName": "Unimux-${version}-win-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Unimux",
+      "uninstallDisplayName": "Unimux ${version}",
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
+      "artifactName": "Unimux-Setup-${version}.${ext}"
+    },
+    "electronFuses": {
+      "runAsNode": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "enableCookieEncryption": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ronnit-Nath",
+        "repo": "unimux",
+        "releaseType": "release"
+      }
+    ]
   }
 }

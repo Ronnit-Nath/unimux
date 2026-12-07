@@ -36,7 +36,7 @@ import { validateIpcArgs } from '../main/security';
 import { ScrollbackStore } from '../main/scrollbackStore';
 import { SessionStore } from '../main/sessionStore';
 import { detectShellProfiles } from '../main/shellProfiles';
-import { SHELL_INTEGRATION_DIR_NAME, type ShellChange } from '../main/shellIntegration';
+import type { ShellChange } from '../main/shellIntegration';
 import { wireSurfacesToPtys } from '../main/surfaceLifecycle';
 import { ProcessSnapshotter, collectWorkspaceMetadata, gitTarget, shouldPollProcessTree, type ProcessEntry } from '../main/workspaceTracker';
 import { createAppMethods } from './appMethods';
@@ -44,6 +44,7 @@ import { HOST_METHOD_NAMES } from './methodNames';
 import { ClientHub } from './clientHub';
 import { typeCommandAtPrompt, type WorktreeActionDeps } from './worktreeActions';
 import { acquireHostLock, HostAlreadyRunningError } from './hostLock';
+import { resourceDirs } from '../main/appPaths';
 
 export interface HostCoreOptions {
   /** Where settings.json, session.json and control.json live (the app's user data folder). */
@@ -135,15 +136,17 @@ export class HostCore extends EventEmitter {
       { auth: this.auth, socketPath },
     );
     const settings = this.mux.getSettings();
+    // G1: in a packaged build both live in app.asar.unpacked (shells run and read them).
+    const dirs = resourceDirs(opts.projectRoot);
     this.pty.configure({
       socketPath,
-      binDir: path.join(opts.projectRoot, 'bin'),
+      binDir: dirs.binDir,
       shellProfiles,
       defaultShellId: settings.defaultShellId,
       auth: this.auth,
       shellIntegration: {
         enabled: settings.shellIntegration,
-        scriptsDir: path.join(opts.projectRoot, SHELL_INTEGRATION_DIR_NAME),
+        scriptsDir: dirs.shellIntegrationDir,
       },
     });
     this.methods = createAppMethods(this);

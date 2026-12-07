@@ -14,18 +14,28 @@ export interface ExplorerLaunch {
   exe: string;
   /** Arguments before --open-folder: the app folder in a dev run, a non-default user data folder. */
   appArgs: string[];
+  /** The key under shell\ (G1: a dev run uses its own, so it never replaces the installed app's). */
+  key?: string;
+  /** The menu text. */
+  label?: string;
+}
+
+export const DEFAULT_EXPLORER_KEY = 'Unimux';
+
+function explorerKeys(key: string, root: string): string[] {
+  return [`${root}\\Directory\\shell\\${key}`, `${root}\\Directory\\Background\\shell\\${key}`];
 }
 
 const quote = (s: string) => `"${s.replace(/"/g, '')}"`;
 
 /** reg.exe argument lists that add or remove the entries. */
 export function explorerMenuCommands(action: 'add' | 'remove', launch: ExplorerLaunch, root = EXPLORER_REG_ROOT): string[][] {
-  const keys = [`${root}\\Directory\\shell\\Unimux`, `${root}\\Directory\\Background\\shell\\Unimux`];
+  const keys = explorerKeys(launch.key ?? DEFAULT_EXPLORER_KEY, root);
   if (action === 'remove') return keys.map((k) => ['delete', k, '/f']);
   // One token, so Chromium keeps it together in a second instance's argv (which it may reorder).
   const command = [quote(launch.exe), ...launch.appArgs.map(quote), '--open-folder="%V"'].join(' ');
   return keys.flatMap((k) => [
-    ['add', k, '/ve', '/d', 'Open in Unimux', '/f'],
+    ['add', k, '/ve', '/d', launch.label ?? 'Open in Unimux', '/f'],
     ['add', k, '/v', 'Icon', '/d', launch.exe, '/f'],
     ['add', `${k}\\command`, '/ve', '/d', command, '/f'],
   ]);
@@ -47,4 +57,24 @@ export async function applyExplorerMenu(enabled: boolean, launch: ExplorerLaunch
       if (enabled) throw err;
     }
   }
+}
+
+/** The data of `reg query <key> /ve` output ("    (Default)    REG_SZ    <data>"), or null. */
+export function parseRegDefaultValue(stdout: string): string | null {
+  const line = stdout.split(/\r?\n/).find((l) => /\sREG_(EXPAND_)?SZ(\s|$)/.test(l));
+  if (!line) return null;
+  return line.replace(/^.*?\sREG_(EXPAND_)?SZ\s*/, '').trim();
+}
+
+/** The command line an entry runs, or null when it isn't there (or this isn't Windows). */
+export function readExplorerMenuCommand(
+  key = DEFAULT_EXPLORER_KEY,
+  root = process.env.UNIMUX_EXPLORER_REG_ROOT || EXPLORER_REG_ROOT,
+): Promise<string | null> {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile('reg.exe', ['query', `${explorerKeys(key, root)[0]}\\command`, '/ve'], { windowsHide: true }, (err, stdout) => {
+      resolve(err ? null : parseRegDefaultValue(String(stdout)));
+    });
+  });
 }

@@ -26,10 +26,16 @@ import path from 'node:path';
  */
 
 export interface HookCli {
-  /** Absolute path of the Node.js executable that runs the CLI. */
+  /**
+   * Absolute path of the program that runs the CLI: node.exe from PATH, or in a packaged build
+   * without Node.js, Unimux.exe (G1: it runs `<exe> <bin/unimux.js> hook ...` itself, see
+   * entryMode.ts).
+   */
   node: string;
-  /** Absolute path of bin/unimux.js. */
+  /** Absolute path of bin/unimux.js (in app.asar.unpacked in a packaged build). */
   script: string;
+  /** G1: a packaged build. */
+  packaged?: boolean;
 }
 
 export type HookAgent = 'claude' | 'codex' | 'gemini' | 'copilot';
@@ -175,6 +181,9 @@ const GEMINI_EVENTS: Array<{ event: string; arg: string }> = [
  * that has no spaces, else as `node` from PATH (Gemini CLI itself runs on Node).
  */
 export function geminiCommand(cli: HookCli, event: string): string {
+  // G1: a packaged build's CLI wrapper is on every pane's PATH (Gemini runs in a pane, and hooks
+  // do nothing outside one), and its install folder usually has a space in it.
+  if (cli.packaged) return `unimux hook gemini ${event}`;
   const node = /[\s"'&|<>^%$`]/.test(cli.node) ? 'node' : cli.node;
   return `${node} "${cli.script}" hook gemini ${event}`;
 }
@@ -333,9 +342,10 @@ function writeAtomic(file: string, text: string): void {
   fs.renameSync(tmp, file);
 }
 
+/** The file's text without a UTF-8 BOM (PowerShell 5 and older Notepad write one; JSON.parse rejects it). */
 function readIfExists(file: string): string | null {
   try {
-    return fs.readFileSync(file, 'utf8');
+    return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;

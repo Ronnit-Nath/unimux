@@ -296,15 +296,8 @@ describe('C1 IPC routing', () => {
   });
 });
 
-describe('C1 tray icon and event forwarding', () => {
-  it('draws a valid PNG of the requested size', async () => {
-    const { renderTrayIconPng } = await import('../electron/main/trayIcon');
-    const png = renderTrayIconPng(32);
-    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    expect(png.readUInt32BE(16)).toBe(32);
-    expect(png.readUInt32BE(20)).toBe(32);
-  });
-
+// G1: the tray uses build/icon.ico (tests/packaging.test.ts checks the icon).
+describe('C1 event forwarding', () => {
   it('turns host events into the renderer messages it already knows', async () => {
     const { hostEventToRenderer } = await import('../electron/main/hostBridge');
     expect(hostEventToRenderer('pty.data', { surfaceId: 's', data: 'x', seq: 3 })).toEqual(['pty:data', 's', 'x', 3]);

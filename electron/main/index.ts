@@ -49,7 +49,8 @@ import { createFileLog, RendererErrorLog } from './fileLog';
 import { hostBuildMismatch } from './hostBuild';
 import { friendlyHostError } from './hostErrors';
 import { defaultSavePath } from './saveText';
-import { renderTrayIconPng } from './trayIcon';
+import { appIconPath, appIdentity, cliScriptPath, isInstalledBuild } from './appPaths';
+import { AppUpdater, updateDialogModel, type UpdaterBackend } from './updater';
 
 /**
  * C1: the Electron app is a client of the background host (electron/host/), which owns every
@@ -67,6 +68,20 @@ let shortcutsJson = '';
 let trayText = '';
 /** Set once the app is really quitting: the window may close instead of hiding. */
 let quitting = false;
+
+/**
+ * G1: a dev run (unpackaged) keeps its own user data folder, so it has its own host, pipe,
+ * control.json and single-instance lock, and runs beside the installed app. --user-data-dir
+ * still wins (tests, live checks).
+ */
+const identity = appIdentity(app.isPackaged);
+if (identity.dev && !app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.join(app.getPath('appData'), identity.userDataName));
+}
+if (process.platform === 'win32') app.setAppUserModelId(identity.appUserModelId);
+
+/** G1: installed builds only (null in a dev run or a portable zip). */
+let updater: AppUpdater | null = null;
 
 const shortcutRouter = new ShortcutRouter();
 /** Browser bridge requests from the host waiting for the renderer: requestId -> host replyId. */
@@ -215,6 +230,7 @@ function createWindow(): void {
     minWidth: 880,
     minHeight: 560,
     backgroundColor: '#0d0f14',
+    icon: iconPath('ico'),
     frame: false,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     show: false,
@@ -279,24 +295,31 @@ function createWindow(): void {
   }
 }
 
+/** build/icon.* (G1: next to app.asar in a packaged build). */
+function iconPath(ext: 'ico' | 'png'): string {
+  return appIconPath({ isPackaged: app.isPackaged, projectRoot: resolveProjectRoot(), resourcesPath: process.resourcesPath }, ext);
+}
+
 function trayImage(): Electron.NativeImage {
-  const image = nativeImage.createFromBuffer(renderTrayIconPng(16), { scaleFactor: 1 });
-  image.addRepresentation({ scaleFactor: 2, buffer: renderTrayIconPng(32) });
-  return image;
+  // Windows picks the small-icon size from the .ico; elsewhere the PNG is scaled down.
+  const image = nativeImage.createFromPath(iconPath(process.platform === 'win32' ? 'ico' : 'png'));
+  return process.platform === 'win32' ? image : image.resize({ width: 16, height: 16 });
 }
 
 /** C1 tray: "N running, M waiting", Open and Quit. */
 function updateTray(): void {
   if (!tray) return;
   const text = snapshot ? trayStatus(snapshot) : 'Starting…';
-  if (text === trayText) return;
-  trayText = text;
+  const update = updater?.readyVersion ?? null;
+  if (`${text}|${update}` === trayText) return;
+  trayText = `${text}|${update}`;
   tray.setToolTip(`Unimux: ${text}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: text, enabled: false },
       { type: 'separator' },
       { label: 'Open Unimux', click: showWindow },
+      ...(update ? [{ label: `Restart to Update (${update})`, click: () => void updater?.install() }] : []),
       { label: 'Quit Unimux', click: () => void requestQuit() },
     ]),
   );
@@ -364,7 +387,7 @@ async function askAfterHostLost(): Promise<LostChoice> {
 function explorerLaunch(): ExplorerLaunch {
   const appArgs = app.isPackaged ? [] : [app.getAppPath()];
   if (app.commandLine.hasSwitch('user-data-dir')) appArgs.push(`--user-data-dir=${app.getPath('userData')}`);
-  return { exe: process.execPath, appArgs };
+  return { exe: process.execPath, appArgs, key: identity.explorerKey, label: identity.explorerLabel };
 }
 
 /** The Explorer entry as last applied (undefined until the first snapshot). */
@@ -619,12 +642,16 @@ function registerIpcHandlers(): void {
     await supervisor.restartHost();
   });
 
-  // B2: hooks run `node <project>/bin/unimux.js hook ...` by absolute path.
+  // B2: hooks run `node <project>/bin/unimux.js hook ...` by absolute path. G1: without Node.js
+  // on PATH a packaged build runs them with Unimux.exe itself (entryMode.ts). Node comes first:
+  // Electron's GUI mode prints an empty line to a piped stdout on Windows before any JS runs,
+  // and hooks should print nothing (agents ignore whitespace, but Node stays silent).
   const hookInstaller = () => {
-    const node = findNodeExecutable();
+    const script = cliScriptPath(resolveProjectRoot());
+    const node = findNodeExecutable() ?? (app.isPackaged ? process.execPath : null);
     return new AgentHookInstaller({
       home: os.homedir(),
-      cli: node ? { node, script: path.join(resolveProjectRoot(), 'bin', 'unimux.js') } : null,
+      cli: node ? { node, script, packaged: app.isPackaged } : null,
     });
   };
   ipcHandle('agents:hook-status', () => hookInstaller().status());
@@ -799,6 +826,49 @@ async function startHost(): Promise<boolean> {
   }
 }
 
+/** G1: background updates from GitHub Releases, installed builds only. */
+function startUpdater(): void {
+  if (!isInstalledBuild({ isPackaged: app.isPackaged, execPath: process.execPath, exists: fs.existsSync })) return;
+  let backend: UpdaterBackend;
+  try {
+    backend = require('electron-updater').autoUpdater as UpdaterBackend;
+  } catch (err) {
+    mainLog(`updater unavailable: ${(err as Error)?.message ?? String(err)}`);
+    return;
+  }
+  updater = new AppUpdater({
+    backend,
+    log: mainLog,
+    ask: async (version) => {
+      const model = updateDialogModel(version, snapshot ? quitPromptModel(snapshot) : null);
+      const options: Electron.MessageBoxOptions = {
+        type: 'info',
+        title: 'Update Unimux',
+        message: model.message,
+        detail: model.detail,
+        buttons: model.buttons,
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      };
+      const visible = mainWindow && mainWindow.isVisible() ? mainWindow : null;
+      const { response } = visible ? await dialog.showMessageBox(visible, options) : await dialog.showMessageBox(options);
+      return response === 0;
+    },
+    beforeInstall: async () => {
+      quitting = true;
+      await supervisor.stopHost();
+    },
+    onReady: () => {
+      trayText = '';
+      updateTray();
+    },
+    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
+    setInterval: (fn, ms) => setInterval(fn, ms).unref(),
+  });
+  updater.start();
+}
+
 // One app per user data folder: a second launch brings the first one's window back.
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
@@ -833,6 +903,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     createWindow();
     createTray();
+    startUpdater();
 
     app.on('activate', () => {
       if (mainWindow) showWindow();

@@ -9,7 +9,16 @@ const path = require('node:path');
 // Keep in sync with electron/main/controlProtocol.ts and docs/PROTOCOL.md.
 const PROTOCOL_VERSION = 1;
 
-/** Where the running app writes control.json (Electron's userData for app name "unimux"). */
+/**
+ * The user data folder of the app this CLI belongs to (G1): an installed Unimux keeps bin/ in
+ * resources/app.asar.unpacked and uses "Unimux"; a dev checkout's app (npm start) uses
+ * "Unimux-dev", so each CLI talks to its own app when run outside Unimux.
+ */
+function userDataName(binDir = __dirname) {
+  return /[\\/]app\.asar\.unpacked[\\/]/i.test(binDir + path.sep) ? 'Unimux' : 'Unimux-dev';
+}
+
+/** Where the running app writes control.json (its user data folder). */
 function defaultControlFilePath() {
   if (process.env.UNIMUX_CONTROL_FILE) return process.env.UNIMUX_CONTROL_FILE;
   const home = os.homedir();
@@ -21,7 +30,7 @@ function defaultControlFilePath() {
   } else {
     base = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
   }
-  return path.join(base, 'unimux', 'control.json');
+  return path.join(base, userDataName(), 'control.json');
 }
 
 function readControlFile() {
