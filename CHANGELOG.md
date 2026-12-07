@@ -4,7 +4,7 @@ All notable changes to Unimux. Versions follow [Semantic Versioning](https://sem
 
 ## [0.9.0] - 2026-12-08 (beta)
 
-The first release: a Windows installer and portable zip.
+The first release: a Windows installer and portable zip. Unimux is free software under the GNU General Public License, version 3 or later.
 
 ### Install and updates
 - NSIS installer (per-user, no admin rights, folder can be changed) and a portable x64 zip, with `SHA256SUMS.txt`. Not code-signed yet: SmartScreen warns on first run.
