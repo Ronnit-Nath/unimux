@@ -16,7 +16,7 @@ npm run typecheck         # typechecks BOTH tsconfigs (renderer and electron/mai
 npm test                  # vitest run, then the ConPTY resize race test on its own (vitest.race.config.ts)
 npx vitest run tests/splitTree.test.ts          # single test file
 npx vitest run -t "some test name"              # single test by name
-npm run dist              # build + electron-builder: release/ NSIS installer, x64 zip, latest.yml, SHA256SUMS.txt
+npm run dist              # clean dist-electron + build + electron-builder: release/ NSIS installer, x64 zip, latest.yml, SHA256SUMS.txt
 npm run dist:dir          # build + release/win-unpacked only (quick packaged check)
 ```
 

@@ -307,6 +307,16 @@ describe('G1: electron-builder configuration', () => {
     expect(ignore.some((l) => /^\/?build\/?$/.test(l.trim()))).toBe(false);
   });
 
+  it('packs a fresh dist-electron, without the output of deleted sources', () => {
+    for (const script of ['dist', 'dist:dir']) expect(pkg.scripts[script]).toMatch(/^node scripts\/clean\.mjs && npm run build && /);
+    const dir = tmp();
+    fs.mkdirSync(path.join(dir, 'dist-electron', 'electron'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dist-electron', 'electron', 'gone.js'), '');
+    fs.writeFileSync(path.join(dir, 'keep.txt'), '');
+    execFileSync(process.execPath, [path.join(root, 'scripts', 'clean.mjs')], { cwd: dir });
+    expect(fs.readdirSync(dir)).toEqual(['keep.txt']);
+  });
+
   it('writes SHA-256 checksums of the release files', () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, `Unimux-Setup-${pkg.version}.exe`), 'installer');
