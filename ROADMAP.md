@@ -327,10 +327,12 @@ Unit tests are written with each item above. This phase covers what's left:
 
 ## Phase G: Shipping
 
-- [ ] electron-builder: NSIS installer and portable zip for Windows x64, SHA-256 checksums, auto-update via GitHub Releases.
+- [x] electron-builder: NSIS installer and portable zip for Windows x64, SHA-256 checksums, auto-update via GitHub Releases.
   - CLI wrappers (`bin/unimux.cmd`, `bin/unimux`) run `bin/unimux.js` with the bundled Electron binary and `ELECTRON_RUN_AS_NODE=1`, since end users may not have Node installed. `bin/` and node-pty are unpacked from the asar archive.
-- [ ] README: what it is, a GIF, install steps, keys, Claude Code connect steps, and security notes (unsigned build, SmartScreen warning).
+  - Built for v0.9.0, which is not released yet (done before Phase F, as the user asked): `build/icon.ico` for app, installer, taskbar and tray; dev runs use their own user data folder (`Unimux-dev`), host and pipe, so they run beside the installed app; agent hooks work without Node.js; updates download in the background and install only after "Restart and Update" (it stops the host); the uninstaller removes this install's hooks and Explorer entry; Electron fuses (SECURITY #19).
+- [x] README: what it is, a GIF, install steps, keys, Claude Code connect steps, and security notes (unsigned build, SmartScreen warning).
 - [ ] CHANGELOG and version tags.
+  - The CHANGELOG is written. Open: tag `v0.9.0` and publish the GitHub release (done by the user; steps in the README under "Releasing").
 
 ---
 
