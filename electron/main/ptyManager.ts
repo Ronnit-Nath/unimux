@@ -9,6 +9,7 @@ import { ScreenModel } from './screenModel';
 import type { SavedScrollback } from './scrollbackStore';
 import { ShellTracker, applyShellIntegration, type ShellPhase } from './shellIntegration';
 import { resolveShellProfile } from './shellProfiles';
+import { refreshPathFromRegistry } from './registryPath';
 import { windowsPtyFor } from '../../src/shared/windowsPty';
 import type { PtySpawnOptions, ShellProfile } from '../../src/shared/types';
 
@@ -195,6 +196,9 @@ export class PtyManager extends EventEmitter {
     );
 
     const requestedCwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
+    // Windows: picks up PATH entries added since the host started, or missing from the PATH
+    // it inherited (e.g. from an Explorer an installer restarted with a stub PATH).
+    refreshPathFromRegistry();
     const baseEnv = buildPtyEnv(process.env, {
       socketPath: this.socketPath,
       binDir: this.binDir,

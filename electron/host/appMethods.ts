@@ -5,6 +5,7 @@ import { restartSurface } from '../main/restartSurface';
 import type { ControlConnection } from '../main/controlServer';
 import { closeWorktreeWorkspace, createWorktreeAgent, worktreeWorkspaceStatus } from './worktreeActions';
 import { installedAgents } from '../main/agentInstall';
+import { refreshPathFromRegistry } from '../main/registryPath';
 import { reviewCommit, reviewDiff, reviewDiscard, reviewOpenPr, reviewPush } from '../main/reviewGit';
 import { explorerRoot } from '../../src/shared/fileTree';
 import { detectChoices, promptLines } from '../../src/shared/quickReply';
@@ -190,7 +191,10 @@ export function createAppMethods(core: HostCore): Record<string, Method> {
     'review:discard': (_c, workspaceId: string) => reviewDiscard(reviewTarget(workspaceId).folder),
 
     // E0: which agents' commands are on PATH (the New Agent dialog dims the others).
-    'agents:check-installed': () => installedAgents(mux.getSettings().agents),
+    'agents:check-installed': () => {
+      refreshPathFromRegistry(); // an agent installed since the last shell started
+      return installedAgents(mux.getSettings().agents);
+    },
 
     'client:focus': (conn, focused: boolean) => {
       hub.setFocused(conn, focused);

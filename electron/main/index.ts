@@ -51,6 +51,7 @@ import { friendlyHostError } from './hostErrors';
 import { defaultSavePath } from './saveText';
 import { appIconPath, appIdentity, cliScriptPath, isInstalledBuild } from './appPaths';
 import { AppUpdater, updateDialogModel, type UpdaterBackend } from './updater';
+import { refreshPathFromRegistry } from './registryPath';
 
 /**
  * C1: the Electron app is a client of the background host (electron/host/), which owns every
@@ -884,6 +885,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // Before the host is started (it inherits this env) and before any PATH lookup here.
+    refreshPathFromRegistry();
     installSessionPolicies();
     const menuTemplate = appMenuTemplate(process.platform);
     Menu.setApplicationMenu(menuTemplate ? Menu.buildFromTemplate(menuTemplate) : null);

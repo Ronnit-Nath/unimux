@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { createFileLog } from '../main/fileLog';
 import { hostBuild } from '../main/hostBuild';
+import { refreshPathFromRegistry } from '../main/registryPath';
 import { HostCore } from './hostCore';
 import { HostAlreadyRunningError } from './hostLock';
 
@@ -23,6 +24,9 @@ if (!userDataDir) {
 
 // Programs started from panes must not run in Node mode (buildPtyEnv strips it as well).
 delete process.env.ELECTRON_RUN_AS_NODE;
+// The PATH we were started with may be stale or broken (registryPath.ts); git, gh and the
+// metadata poll need the real one. PtyManager.spawn refreshes it again for each new shell.
+refreshPathFromRegistry();
 
 const log = createFileLog(userDataDir, 'host.log');
 
