@@ -317,6 +317,31 @@ describe('G1: electron-builder configuration', () => {
     expect(fs.readdirSync(dir)).toEqual(['keep.txt']);
   });
 
+  it('ships the licence and the notices of everything bundled or packed', () => {
+    expect(build.extraFiles).toEqual([
+      { from: 'LICENSE', to: 'LICENSE.txt' },
+      { from: 'out/THIRD-PARTY-NOTICES.txt', to: 'THIRD-PARTY-NOTICES.txt' },
+    ]);
+    for (const script of ['dist', 'dist:dir']) expect(pkg.scripts[script]).toMatch(/ && node scripts\/notices\.mjs && electron-builder /);
+    expect(pkg.license).toBe('GPL-3.0-or-later');
+    expect(fs.readFileSync(path.join(root, 'LICENSE'), 'utf8')).toMatch(/GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+
+    const file = path.join(tmp(), 'notices.txt');
+    execFileSync(process.execPath, [path.join(root, 'scripts', 'notices.mjs'), file]);
+    const text = fs.readFileSync(file, 'utf8');
+    const listed = [...text.matchAll(/^ {2}- (.+?) \(/gm)].map((m) => m[1].split(' ')[0]);
+    const expected = [
+      ...Object.keys(pkg.dependencies),
+      ...['@xterm/xterm', '@xterm/addon-webgl', 'react', 'react-dom', 'scheduler', 'zustand', 'lucide-react', '@fontsource/jetbrains-mono'],
+      ...['Electron', 'lazy-val', 'Elevate', 'NSIS'],
+    ];
+    expect(listed).toEqual(expect.arrayContaining(expected));
+    for (const s of ['The xterm.js authors', 'SIL OPEN FONT LICENSE', 'Meta Platforms', 'Paul Henschel', 'LICENSES.chromium.html']) expect(text).toContain(s);
+    expect(text).not.toContain('undefined');
+    // Build tools and tests aren't shipped.
+    for (const name of ['vite', 'typescript', 'electron-builder', 'happy-dom']) expect(listed).not.toContain(name);
+  });
+
   it('writes SHA-256 checksums of the release files', () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, `Unimux-Setup-${pkg.version}.exe`), 'installer');

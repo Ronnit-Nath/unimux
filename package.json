@@ -22,8 +22,8 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run && vitest run --config vitest.race.config.ts",
-    "dist": "node scripts/clean.mjs && npm run build && electron-builder --win --x64 --publish never && node scripts/checksums.mjs",
-    "dist:dir": "node scripts/clean.mjs && npm run build && electron-builder --win --x64 --dir --publish never"
+    "dist": "node scripts/clean.mjs && npm run build && node scripts/notices.mjs && electron-builder --win --x64 --publish never && node scripts/checksums.mjs",
+    "dist:dir": "node scripts/clean.mjs && npm run build && node scripts/notices.mjs && electron-builder --win --x64 --dir --publish never"
   },
   "dependencies": {
     "@lydell/node-pty": "^1.1.0",
@@ -78,6 +78,16 @@
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      }
+    ],
+    "extraFiles": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "out/THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
       }
     ],
     "asar": true,
