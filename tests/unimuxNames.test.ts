@@ -51,7 +51,9 @@ describe('A1: only unimux names', () => {
       'src/renderer/components/Sidebar.tsx',
     ];
     for (const file of files) {
-      expect(read(file), file).not.toMatch(/cmux/i);
+      // The README credits the project that inspired Unimux, in its Acknowledgements only.
+      const text = file === 'README.md' ? read(file).split('## Acknowledgements')[0] : read(file);
+      expect(text, file).not.toMatch(/cmux/i);
     }
   });
 });

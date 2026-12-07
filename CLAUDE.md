@@ -20,7 +20,7 @@ npm run dist              # clean dist-electron + build + electron-builder: rele
 npm run dist:dir          # build + release/win-unpacked only (quick packaged check)
 ```
 
-There is no lint script. `npm run dist` never publishes (`--publish never`); releases are uploaded by hand (README "Releasing").
+There is no lint script. `npm run dist` never publishes (`--publish never`); releases are uploaded by hand (`docs/RELEASING.md`).
 
 Dev with HMR: `npm run dev` only starts the Vite server on port 5173 (strictPort). The main process loads `VITE_DEV_SERVER_URL` if set, otherwise `dist/index.html`, so for HMR run `npm run build:electron`, then launch `electron .` with `VITE_DEV_SERVER_URL=http://localhost:5173`. Changes to `electron/` or `src/shared/` always require `npm run build:electron` (main and the host run from compiled `dist-electron/`). **A running host keeps running old code after a rebuild**: the window notices on attach and offers "Restart" (or use the palette's "Restart background host", or quit with "Stop all").
 

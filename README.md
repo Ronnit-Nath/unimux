@@ -1,125 +1,423 @@
-# Unimux
+<div align="center">
 
-A terminal and browser workspace multiplexer for Windows, built for running AI coding agents side by side.
+<img src="build/icon.png" width="120" height="120" alt="Unimux icon">
 
-![Unimux: an agent waits for an answer in one pane while a build runs in the other](docs/demo.gif)
+<h1>Unimux</h1>
 
-> **Beta (0.9.0).** Windows 10/11 x64 only. The builds aren't code-signed yet, so SmartScreen warns on the first run (see [Install](#install)).
+<p><strong>A Windows terminal workspace that shows which of your AI coding agents needs you.</strong></p>
 
-## What it is
+<p>
+<a href="https://github.com/Ronnit-Nath/unimux/releases/latest"><img src="https://img.shields.io/github/v/release/Ronnit-Nath/unimux?label=release" alt="Latest release"></a>
+<a href="https://github.com/Ronnit-Nath/unimux/releases"><img src="https://img.shields.io/github/downloads/Ronnit-Nath/unimux/total?label=downloads" alt="Downloads"></a>
+<a href="#install"><img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D4" alt="Platform: Windows 10 and 11, x64"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+<a href="https://www.electronjs.org"><img src="https://img.shields.io/badge/built%20with-Electron-47848F?logo=electron&logoColor=white" alt="Built with Electron"></a>
+</p>
 
-- **Workspaces and split panes.** A vertical sidebar of workspaces (folder, git branch, dirty state, open ports). Each workspace has recursive splits; each pane holds terminal and browser tabs.
-- **It knows what your agents are doing.** Claude Code, Codex, Gemini CLI, Aider, OpenCode and Copilot CLI are detected in any pane. Each pane shows whether its agent is running, waiting for you, done, or failed. A waiting pane pulses, the sidebar shows its question, and you get a toast when the window isn't focused. Ctrl+Shift+J jumps to the oldest waiting agent; Quick Reply answers a y/n or numbered prompt without switching panes.
-- **Agents keep running when you close it.** Terminals live in a background host process. Closing the window keeps everything in the tray. Quitting asks whether to keep agents running. After a reboot the layout and scrollback come back, and each agent can be resumed.
-- **Worktrees and a fleet view.** New Agent (Ctrl+Shift+N) creates a git worktree and a workspace for it and starts the agent there. The fleet view (Ctrl+Shift+A) lists every agent by state. The review panel shows an agent's diff, then commits, pushes, or opens a PR.
-- **A CLI for agents and scripts.** Every pane has `unimux` on its PATH: `unimux notify`, `unimux status waiting "..."`, `unimux read-screen`, `unimux spawn -- npm test`, `unimux wait --state done`, `unimux browser open http://localhost:5173`, and more. A pane can only act on itself unless you grant it control.
-- **Also:** an embedded browser for dev servers (offered when a server starts listening, reloaded when it restarts), a file explorer, search across all panes, broadcast input, snippets, recipes (`unimux.json` workspace layouts), automations, an activity timeline, themes, and rebindable keys.
+<p>
+<a href="https://github.com/Ronnit-Nath/unimux/releases/latest">Download</a> ·
+<a href="#features">Features</a> ·
+<a href="#keyboard-shortcuts">Shortcuts</a> ·
+<a href="#documentation">Docs</a>
+</p>
+
+<img src="docs/demo.gif" alt="An agent waits for an answer in one pane while a build runs in the other">
+
+</div>
+
+> [!NOTE]
+> Unimux is in beta. It runs on Windows 10 and 11 (x64) only, and the builds aren't code-signed yet, so SmartScreen warns on the first run. See [Install](#install).
+
+## Why Unimux
+
+Run three or four coding agents at once and most of your time goes on checking terminals: one finished ten minutes ago, another has been waiting on a yes/no question since. Unimux tracks the state of every agent, marks the ones waiting for you, and takes you to the oldest with one key. The terminals live in a background process, so agents keep working when you close the window.
+
+## Features
+
+### Agent awareness
+
+- Each agent's pane shows whether it's running, waiting, idle or in error, on the pane, its tab and the sidebar.
+- A waiting pane pulses. When the Unimux window isn't focused you also get a toast and a taskbar flash, with an optional sound, a reminder if you don't respond, and do-not-disturb.
+- `Ctrl+Shift+J` jumps to the agent that has waited longest.
+- Closing the window leaves everything running in the tray. Quitting asks whether to keep agents running or stop them all.
+- After a reboot, the layout and scrollback come back and each agent that was running can be resumed with a click.
+- The activity timeline lists a pane's state changes and notifications, with how long each state lasted.
+
+### Panes and workspaces
+
+- A vertical sidebar of workspaces, each with its folder, git branch and listening ports.
+- Splits in any direction. Each pane holds terminal and browser tabs.
+- Panes can be renamed, pinned, duplicated, zoomed, resized from the keyboard, and moved to another workspace.
+- PowerShell 7, Windows PowerShell, Git Bash, Command Prompt and WSL profiles, offered when installed.
+- Broadcast input types into several chosen panes at once.
+
+### Worktrees and fleet
+
+- **New Agent + Worktree** (`Ctrl+Shift+N`) creates a git worktree on its own branch, opens a workspace for it and starts the agent there.
+- Closing a worktree workspace asks whether to keep or remove the worktree. It warns about uncommitted and unpushed work, and never deletes the branch.
+- **Fleet view** (`Ctrl+Shift+A`) lists every agent across all workspaces: waiting first, then errors, running and idle.
+
+### Review and quick reply
+
+- The review panel shows a workspace's changes side by side, then commits, pushes, opens a pull request (with the [GitHub CLI](https://cli.github.com)) or discards them.
+- Quick Reply answers a waiting agent from its notification, without switching panes. Yes/no and numbered prompts get buttons, and anything else can be typed.
+
+### Explorer and folders
+
+- Open Folder, Open Recent, and an optional "Open in Unimux" entry in Windows Explorer's right-click menu.
+- A file explorer with git status, live updates, create, rename and move to Recycle Bin.
+- Drop a file on a terminal to paste its path, quoted for that shell.
+- `Ctrl+click` a path such as `src/app.ts:42` in terminal output to open it in your editor.
+
+### Browser panes
+
+- Web pages sit in a split or tab beside your terminals.
+- When a dev server starts listening, Unimux offers to open it. When the server restarts, the page reloads.
+- The CLI can navigate pages, read them and, after you confirm, run scripts in them.
+
+### Search
+
+- `Ctrl+Shift+G` searches the output of every terminal, with case and regex options, and jumps to the matching line.
+- `Ctrl+Shift+F` searches the current terminal.
+
+### Recipes
+
+- A `unimux.json` file in a repo describes a workspace: layout, commands, agents, environment variables and browser pages.
+- Unimux shows what a recipe will run and waits for you to click **Open**. You can also save the current workspace as a recipe. See [docs/RECIPES.md](docs/RECIPES.md).
+
+### Snippets
+
+- Saved commands and prompts, run from the command palette into the focused pane or every broadcast pane.
+- `{branch}`, `{cwd}`, `{folder}` and `{workspace}` are filled in for each pane.
+
+### Automation
+
+- Run your own command when an agent starts waiting, finishes or hits an error, or when a dev server opens a port. None are set up by default.
+- The `unimux` CLI lets scripts and agents start panes, wait for a state, read output and send input. See the [CLI reference](#cli-reference).
+
+### Accessibility
+
+- Agent state changes are announced to screen readers.
+- `F6` moves between the title bar, sidebar, panes and status bar. Menus, tabs and dialogs work from the keyboard.
+- Reduced motion follows the Windows setting or can be forced on.
+
+## Supported agents
+
+| Agent | Command | Hooks | What the hooks report |
+| --- | --- | --- | --- |
+| Claude Code | `claude` | Yes | running, waiting, done |
+| Codex | `codex` | Yes | done |
+| Gemini CLI | `gemini` | Yes | running, waiting, done |
+| GitHub Copilot CLI | `copilot` | Yes | running, waiting, done |
+| Aider | `aider` | No | |
+| OpenCode | `opencode` | No | |
+| Custom | any command | No | |
+
+Hooks are optional. Without them, Unimux works out the state from the running process, terminal notifications, pauses in output and common prompt patterns. Hooks make it exact, because the agent reports its own state.
+
+Add a custom agent in **Settings → Agents**. Any tool can also report its own state with [`unimux status`](#cli-reference).
 
 ## Install
 
 1. Download `Unimux-Setup-0.9.0.exe` from the [latest release](https://github.com/Ronnit-Nath/unimux/releases/latest).
-2. Run it. Windows SmartScreen says "Windows protected your PC" because the installer isn't signed: click **More info**, then **Run anyway**.
-3. The installer is per-user (no admin rights). It installs to `%LOCALAPPDATA%\Programs\Unimux` by default (you can choose another folder) and adds Start menu and desktop shortcuts.
+2. Check the download (below).
+3. Run it. The installer isn't signed, so SmartScreen shows "Windows protected your PC". Click **More info → Run anyway**.
 
-Check the download against `SHA256SUMS.txt` from the same release:
+It installs for your user only, without admin rights, to `%LOCALAPPDATA%\Programs\Unimux` unless you choose another folder. Node.js isn't needed.
+
+**Check the download.** Save `SHA256SUMS.txt` from the same release next to the installer, then run this in PowerShell. It must print `True`:
 
 ```powershell
-Get-FileHash .\Unimux-Setup-0.9.0.exe   # compare with the line in SHA256SUMS.txt
+$file = 'Unimux-Setup-0.9.0.exe'
+$expected = (Select-String -Path SHA256SUMS.txt -SimpleMatch $file).Line.Split(' ')[0]
+(Get-FileHash $file).Hash -eq $expected
 ```
 
-**Portable:** `Unimux-0.9.0-win-x64.zip` runs from any folder (unzip, run `Unimux.exe`). It doesn't update itself.
+**Portable zip.** Unzip `Unimux-0.9.0-win-x64.zip` anywhere and run `Unimux.exe`. It doesn't update itself, and it keeps its data in the same `%APPDATA%\Unimux` folder as the installed app.
 
-**Updates:** the installed app checks GitHub Releases in the background and downloads new versions. When one is ready it asks first, because installing restarts Unimux and stops running agents (your layout and scrollback come back, and agents can be resumed). Choose **Restart and Update**, or **Later** and use the tray menu's "Restart to Update" when convenient.
+**Updates.** The installed app downloads new versions in the background and asks before installing, because an update stops running agents. Your layout and scrollback come back, and agents can be resumed.
 
-**Uninstall:** Windows Settings → Apps → Installed apps → Unimux → Uninstall. This removes the app, its shortcuts, the agent hooks it added, and its Explorer menu entry. Your settings and sessions stay in `%APPDATA%\Unimux`; delete that folder too for a clean slate.
+**Uninstall.** Use Windows Settings → Apps → Installed apps. This also removes the agent hooks and Explorer entry that Unimux added. Your settings and sessions stay in `%APPDATA%\Unimux` until you delete that folder.
 
-Node.js isn't needed: the `unimux` CLI runs on Unimux's own runtime.
+## Quick start
 
-## Connect Claude Code
+1. Press `Ctrl+O` and choose a project folder.
+2. Start an agent in the terminal, for example `claude`.
+3. Press `Ctrl+D` to split the pane, and start another agent or your dev server.
+4. Switch to something else. Unimux alerts you when an agent needs an answer.
+5. Press `Ctrl+Shift+J` to go to the agent that has waited longest.
 
-Unimux sees an agent running in a pane without any setup. To also know *exactly* when Claude Code is waiting for you or has finished, connect its hooks:
+`Ctrl+Shift+P` opens the command palette, which lists most other actions.
 
-1. Open **Settings** (Ctrl+,) → **Agents** → **Connect Claude Code**.
-2. Unimux shows the change to `~/.claude/settings.json` as a diff. Confirm, and it backs up the file and adds three hooks:
-   - `Notification` → the pane turns *waiting*, with Claude's question
-   - `UserPromptSubmit` → *running*
-   - `Stop` → *done*
-3. Start `claude` in any Unimux pane.
+## Connect your agents
 
-The hooks call the `unimux` CLI by absolute path, never print anything, and do nothing outside Unimux. **Disconnect** removes exactly what was added. Codex (`notify` in `~/.codex/config.toml`), Gemini CLI and Copilot CLI connect the same way. Any other tool can report with `unimux status waiting "Need input"` / `unimux status done`.
+1. Open **Settings** (`Ctrl+,`) and find **Agents**.
+2. Click **Connect** for Claude Code, Codex, Gemini CLI or Copilot CLI.
+3. Unimux shows the exact change to the agent's config file as a diff. Confirm it. An existing file is backed up first.
+4. Restart the agent if it was already running.
 
-## Keys
+| Agent | File changed | What is added |
+| --- | --- | --- |
+| Claude Code | `~/.claude/settings.json` | `Notification`, `UserPromptSubmit` and `Stop` hooks |
+| Codex | `~/.codex/config.toml` | One `notify` line. If you already have your own, Unimux leaves it alone and can't connect. |
+| Gemini CLI | `~/.gemini/settings.json` | `BeforeAgent`, `AfterAgent` and `Notification` hooks |
+| Copilot CLI | `~/.copilot/hooks/unimux.json` | Its own file with three hooks |
 
-Every key can be changed in Settings → Keyboard Shortcuts (Ctrl+/ lists them all). Note that the defaults take Ctrl+D, Ctrl+W, Ctrl+K, Ctrl+B, Ctrl+N, Ctrl+T, Ctrl+1–9 and Ctrl+Tab from the shell; rebind them to give them back.
+The hooks do nothing outside Unimux. **Disconnect** removes only what was added.
 
-| Keys | Action |
+## Keyboard shortcuts
+
+These are the defaults. Change any of them in **Settings → Keyboard Shortcuts**. `Ctrl+/` shows the current list.
+
+> [!IMPORTANT]
+> The defaults take `Ctrl+D`, `Ctrl+W`, `Ctrl+K`, `Ctrl+B`, `Ctrl+N`, `Ctrl+T`, `Ctrl+O`, `Ctrl+1`–`9` and `Ctrl+Tab` from the shell. Rebind them to give them back.
+
+| General | |
 | --- | --- |
-| `Ctrl+Shift+P` / `Ctrl+K` | Command palette |
-| `Ctrl+Shift+J` | Jump to waiting agent (oldest first) |
+| `Ctrl+Shift+P` or `Ctrl+K` | Command palette |
+| `Ctrl+Shift+J` | Jump to waiting agent |
 | `Ctrl+Shift+A` | Fleet view |
-| `Ctrl+Shift+N` | New agent + worktree |
-| `Ctrl+N` / `Ctrl+O` | New workspace / Open folder |
-| `Ctrl+1`–`9`, `Ctrl+Shift+]` / `[` | Switch workspace |
-| `Ctrl+D` / `Ctrl+Shift+D` | Split right / down |
-| `Ctrl+Shift+B` | Browser split |
-| `Ctrl+T` / `Ctrl+W` | New tab / close tab |
-| `Ctrl+Shift+W` | Close pane |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
-| `Alt+Arrows` / `Alt+1`–`9` | Move focus / go to pane |
-| `Alt+Shift+Arrows` | Resize pane |
-| `Ctrl+Shift+Z` | Zoom pane |
+| `Ctrl+Shift+I` | Notification center |
+| `Ctrl+Shift+U` | Jump to latest unread |
 | `Ctrl+Shift+G` | Search all panes |
-| `Ctrl+Shift+F` | Find in terminal |
 | `Ctrl+Shift+E` | File explorer |
-| `Ctrl+Shift+I` / `Ctrl+Shift+U` | Notifications / latest unread |
-| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste in a terminal |
-| `Ctrl+Shift+K` | Clear scrollback |
 | `Ctrl+B` | Toggle sidebar |
 | `Ctrl+,` | Settings |
-| `F6` / `Shift+F6` | Next / previous region |
+| `Ctrl+/` | Keyboard shortcuts |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Font size up / down / reset |
+| `F6` / `Shift+F6` | Next / previous region of the window |
 
-## CLI
+| Workspaces | |
+| --- | --- |
+| `Ctrl+N` | New workspace |
+| `Ctrl+Shift+N` | New agent + worktree |
+| `Ctrl+O` | Open folder |
+| `Ctrl+Shift+]` / `Ctrl+Shift+[` | Next / previous workspace |
+| `Ctrl+1`–`9` | Switch to workspace 1–9 |
 
-Inside a pane, `unimux` is on the PATH and acts on that pane by default:
+| Panes and tabs | |
+| --- | --- |
+| `Ctrl+D` / `Ctrl+Shift+D` | Split right / down |
+| `Ctrl+Shift+B` | Browser split |
+| `Ctrl+T` / `Ctrl+W` | New terminal tab / close tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+Shift+W` | Close pane and all its tabs |
+| `Ctrl+Shift+Z` | Zoom or restore pane |
+| `Alt+Arrow` | Focus the pane in that direction |
+| `Alt+1`–`9` | Go to pane 1–9 |
+| `Alt+Shift+Arrow` | Resize pane |
 
-```bash
-unimux notify "Build complete"
-unimux status waiting "Approve the migration?"
-unimux read-screen --lines 40
-unimux spawn -- npm run dev          # a new split running a command (needs the pane's control grant)
-unimux wait --state done --timeout 600
-unimux browser open http://localhost:5173
-unimux --help
+| Terminal | |
+| --- | --- |
+| `Ctrl+Shift+F` | Find in terminal |
+| `Ctrl+Shift+K` | Clear scrollback |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy selection / paste |
+| `Esc` | Stop broadcast input (only while it's on) |
+
+## CLI reference
+
+`unimux` is on the PATH in every Unimux terminal except WSL, and acts on the pane it runs in. To act on something else, add `--surface`, `--pane` or `--workspace`. A *surface* is one tab, and `unimux list` shows the ids. Add `--json` for raw JSON, and run `unimux --help` for every option.
+
+**Permissions.** Commands marked ● work in any pane, on that pane itself. Everything else, including using a ● command on another pane, needs you to right-click the terminal and choose **Allow Control of Other Panes**.
+
+**Report state**
+
+| Command | | Example |
+| --- | --- | --- |
+| `status` | ● | `unimux status waiting "Approve the migration?"` |
+| `notify` | ● | `unimux notify --title "Build" --body "Finished" --level success` |
+| `set-status` | ● | `unimux set-status tests "42 passed"` |
+| `clear-status` | ● | `unimux clear-status tests` |
+| `set-progress` | ● | `unimux set-progress 0.4 --label "Building"` |
+| `clear-progress` | ● | `unimux clear-progress` |
+| `log` | ● | `unimux log --level warn "Retrying the upload"` |
+| `clear-log` | ● | `unimux clear-log` |
+| `list-notifications` | | `unimux list-notifications --unread` |
+| `clear-notifications` | | `unimux clear-notifications` |
+
+`status` takes `waiting`, `running`, `done` or `error`.
+
+**Terminals and automation**
+
+| Command | | Example |
+| --- | --- | --- |
+| `read-screen` | ● | `unimux read-screen --lines 40` |
+| `send` | ● | `unimux send --surface <id> --enter "npm test"` |
+| `send-key` | ● | `unimux send-key --surface <id> ctrl-c` |
+| `wait` | ● | `unimux wait --surface <id> --state done --timeout 600` |
+| `spawn` | | `unimux spawn --title tests -- npm test` |
+| `list` | | `unimux list` |
+
+**Workspaces and panes**
+
+| Command | | Example |
+| --- | --- | --- |
+| `ping` | ● | `unimux ping` |
+| `identify` | ● | `unimux identify` |
+| `tree` | | `unimux tree` |
+| `list-workspaces` | | `unimux list-workspaces` |
+| `new-workspace` | | `unimux new-workspace --title api --cwd D:\code\api` |
+| `select-workspace` | | `unimux select-workspace api` |
+| `rename-workspace` | | `unimux rename-workspace "API server"` |
+| `close-workspace` | | `unimux close-workspace --workspace api` |
+| `list-panes` | | `unimux list-panes --workspace api` |
+| `list-pane-surfaces` | | `unimux list-pane-surfaces --pane <id>` |
+| `new-split` | | `unimux new-split down` |
+| `new-surface` | | `unimux new-surface --type terminal` |
+| `select-surface` | | `unimux select-surface <id>` |
+| `focus-pane` | | `unimux focus-pane --direction left` |
+| `toggle-zoom` | | `unimux toggle-zoom` |
+| `close-surface` | | `unimux close-surface --surface <id>` |
+| `close-pane` | | `unimux close-pane --pane <id>` |
+
+**Browser**
+
+| Command | Example |
+| --- | --- |
+| `open-url` | `unimux open-url http://localhost:5173` |
+| `browser open` | `unimux browser open http://localhost:5173` |
+| `browser navigate` | `unimux browser navigate http://localhost:5173/login` |
+| `browser back`, `forward`, `reload` | `unimux browser reload` |
+| `browser url` | `unimux browser url` |
+| `browser snapshot` | `unimux browser snapshot` |
+| `browser eval` | `unimux browser eval "document.title"` |
+
+`open-url` reuses the workspace's browser pane, and `browser open` always opens a new split. `browser eval` asks you before it runs.
+
+**Agent hooks.** `unimux hook <agent> <event>` is what connected agents call, for example `unimux hook claude stop`. You don't need to run it yourself.
+
+**Outside Unimux.** From any other terminal, the installed CLI controls the running app with full rights:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Unimux\resources\app.asar.unpacked\bin\unimux.cmd" list-workspaces
 ```
 
-Outside Unimux (any terminal), the installed CLI is at `%LOCALAPPDATA%\Programs\Unimux\resources\app.asar.unpacked\bin\unimux.cmd` and talks to the running app. The protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md); recipes in [docs/RECIPES.md](docs/RECIPES.md).
+## Configuration and data
 
-## Security notes
+Everything is set in **Settings** (`Ctrl+,`): theme, fonts, default shell, alerts, folders, editor, agents, snippets, automations and shortcuts.
 
-- **Unsigned build.** Neither the installer nor `Unimux.exe` is code-signed yet, hence the SmartScreen warning. Verify downloads with `SHA256SUMS.txt`. Updates are checked against the hash in the release's `latest.yml`, so they're only as trustworthy as the GitHub account that publishes them.
-- **Pane permissions.** Each pane gets its own token. By default a pane (and the agent in it) can only report about, read and type into itself. Controlling other panes, the layout or browser panes needs a grant you give per pane (an amber shield on the tab). `unimux browser eval` asks every time unless you allow it for the session.
-- **Same-user limits.** The app's own credential is in `%APPDATA%\Unimux\control.json`, readable by programs running as you. Pane tokens limit well-behaved agents and mistakes, not hostile code running as your user.
-- **Scrollback on disk.** Terminal output is saved to `%APPDATA%\Unimux\scrollback` so it survives a restart, and may contain secrets that were on screen. Turn off Settings → "Restore Scrollback after Restart" to stop that and delete the files.
-- **Hooks.** Connecting an agent edits its config file (after showing you the diff, with a backup). The uninstaller removes those hooks again.
+Unimux keeps its data in `%APPDATA%\Unimux`:
 
-More detail: [docs/SECURITY.md](docs/SECURITY.md).
+| File | Contents |
+| --- | --- |
+| `settings.json` | Your settings |
+| `session.json` | Workspaces, layout, tabs and each agent's last state |
+| `recent-folders.json` | The Open Recent list |
+| `scrollback\` | Saved terminal output, restored after a restart |
+| `control.json` | The running app's pipe name and token, for the CLI outside Unimux |
+| `host.log`, `main.log` | Logs of the background host and the app |
+
+The other files and folders there are Chromium's own, including cookies and logins from browser panes. A build run from source uses `%APPDATA%\Unimux-dev` instead.
+
+## Security and privacy
+
+- **No telemetry.** Unimux has no analytics, crash reporting or account. The installed app contacts GitHub to check for updates. Other traffic comes from the browser panes you open (searches typed in the address bar go to DuckDuckGo) and from the programs you run.
+- **Per-pane tokens.** Each terminal gets its own token. An agent can report on, read and type into its own pane only, until you allow it to control others. Such a pane shows an amber shield on its tab, and you can revoke it at any time.
+- **What the detector stores.** Unimux reads the last lines of an agent's screen to recognise prompts, but doesn't store them as part of the state. It keeps a state, a time, the agent's name and a message of up to 160 characters. That message is either a fixed label or text the agent sent itself, such as Claude Code's notification or the first line of Codex's reply.
+- **Scrollback is saved to disk.** It can contain anything your terminals showed, including secrets. Turn off **Restore Scrollback after Restart** in Settings to stop this and delete the saved files.
+- **Unsigned build.** Windows can't verify who published Unimux, so check the [checksum](#install). Updates are checked against the hash published with the release, so they're as trustworthy as the GitHub account that publishes them.
+- **Limits.** Programs running as your Windows user can read `control.json` and control Unimux. Pane tokens guard against mistakes and overreach by agents, not against malware.
+
+The full review is in [docs/SECURITY.md](docs/SECURITY.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph app["Unimux window (Electron)"]
+        ui["Interface<br/>React and xterm.js"]
+        main["Main process<br/>tray, shortcuts, notifications"]
+        ui <-->|validated IPC| main
+    end
+    subgraph background["Background host (keeps running without the window)"]
+        pipe["Control pipe<br/>named pipe with tokens"]
+        host["Host<br/>layout, agent states, scrollback"]
+        pipe <--> host
+    end
+    pty["ConPTY<br/>one per terminal"]
+    shells["Shells and agents"]
+    cli["unimux CLI<br/>scripts and agent hooks"]
+    main <-->|app token| pipe
+    cli -->|pane token| pipe
+    host <--> pty
+    pty <--> shells
+    shells -.->|run| cli
+```
+
+The background host owns all state and every terminal. The window is a client that can close, crash or restart without stopping your agents. The window and the CLI speak the same [versioned protocol](docs/PROTOCOL.md).
+
+## Troubleshooting and FAQ
+
+**Unimux asks to restart the background host. What happens if I do?**
+The host is still running code from before an update. Restarting it stops the running shells and agents, then brings back the layout and scrollback with a **Resume** button for each agent. You can choose **Later**, but newer features won't work until it restarts.
+
+**SmartScreen blocks the installer.**
+The build isn't code-signed. [Check the checksum](#install), then click **More info → Run anyway**.
+
+**My agent isn't detected.**
+- Check that its process name is listed in **Settings → Agents**.
+- Agents installed with npm run as `node.exe`. Unimux recognises them in PowerShell through its shell integration, which applies to terminals opened while **Shell Integration** is on.
+- In Git Bash and Command Prompt, [connect the agent's hooks](#connect-your-agents) instead.
+- For anything else, have it call `unimux status`.
+
+**The installer closed Unimux and my agents.**
+The installer has to close the copy it replaces, including the background host. In some cases, such as when it's started from PowerShell 7, it closes every running `Unimux.exe`, including a portable copy. Let your agents finish before you run it, and start it from File Explorer.
+
+**A command I just installed isn't found.**
+Open a new terminal tab. New terminals pick up the current Windows PATH.
+
+**Where do I report a problem?**
+Open an [issue](https://github.com/Ronnit-Nath/unimux/issues) with your Windows version and any relevant lines from `host.log` and `main.log`. Read them first, because they can contain folder names and the output of your automations.
+
+## Roadmap
+
+[ROADMAP.md](ROADMAP.md) lists what's done and what's next. The main open items are end-to-end tests, better handling of many terminals at once, and lines lost when resizing during fast output. Released changes are in [CHANGELOG.md](CHANGELOG.md).
+
+## Documentation
+
+- [Control protocol](docs/PROTOCOL.md): the pipe, tokens and messages
+- [Recipes](docs/RECIPES.md) and their [JSON schema](docs/unimux.schema.json)
+- [Security](docs/SECURITY.md): the Electron checklist, protections and known limits
+- [Releasing](docs/RELEASING.md): how a version is built and published
 
 ## Building from source
 
-```bash
+You need Windows 10 or 11 (x64), [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 24 or later.
+
+```powershell
+git clone https://github.com/Ronnit-Nath/unimux.git
+cd unimux
 npm install
-npm start          # build and run (dev data folder: %APPDATA%\Unimux-dev)
-npm test           # unit and integration tests
-npm run typecheck
-npm run dist       # release/: installer, zip, latest.yml, SHA256SUMS.txt (never publishes)
+npm start
 ```
 
-A dev run keeps its own data folder, background host and pipe, so it runs beside an installed Unimux. See [CLAUDE.md](CLAUDE.md) for the architecture and [ROADMAP.md](ROADMAP.md) for what's next.
+| Command | What it does |
+| --- | --- |
+| `npm run typecheck` | Type-checks the app and the interface |
+| `npm test` | Runs the unit and integration tests |
+| `npm run dist:dir` | Builds the unpacked app in `release\win-unpacked` |
+| `npm run dist` | Builds the installer, zip and checksums in `release\` |
 
-## Releasing
+A source build has its own data folder and background host, so it runs beside an installed Unimux.
 
-1. Bump `version` in `package.json`, add a section to `CHANGELOG.md`, commit.
-2. `npm run dist`.
-3. Tag and push: `git tag v<version> && git push origin v<version>`.
-4. On GitHub: **Releases → Draft a new release**, choose the tag, title `Unimux <version>`, paste the changelog section, and attach from `release/`: `Unimux-Setup-<version>.exe`, `Unimux-Setup-<version>.exe.blockmap`, `latest.yml`, `Unimux-<version>-win-x64.zip`, `SHA256SUMS.txt`.
-5. Publish it as a normal release (not a pre-release): the updater only looks at the latest normal release. The repository must be public for downloads and updates to work.
+## Contributing
+
+Bug reports and pull requests are welcome. For anything larger than a fix, open an issue first so we can agree on the approach.
+
+- [CLAUDE.md](CLAUDE.md) explains the architecture and the pitfalls in detail. It's written for coding agents and is just as useful to people.
+- Add tests with each change, and run `npm run typecheck` and `npm test` before you open a pull request.
+- Contributions are accepted under the project's licence.
+
+## License
+
+Copyright (C) 2026 Ronnit Nath
+
+Unimux is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
+
+Third-party components keep their own licences.
+
+## Acknowledgements
+
+- [cmux](https://github.com/manaflow-ai/cmux), the macOS terminal that inspired Unimux. Unimux is a separate project and isn't affiliated with it.
+- [xterm.js](https://github.com/xtermjs/xterm.js) for terminal rendering, and [node-pty](https://github.com/microsoft/node-pty) in [lydell's prebuilt packaging](https://github.com/lydell/node-pty) for ConPTY.
+- [Electron](https://www.electronjs.org), [electron-builder](https://github.com/electron-userland/electron-builder), [React](https://react.dev), [Zustand](https://github.com/pmndrs/zustand), [Lucide](https://lucide.dev) icons and the [JetBrains Mono](https://www.jetbrains.com/lp/mono/) font.
