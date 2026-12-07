@@ -57,7 +57,7 @@ afterAll(() => {
 
 describe('D1: branch names and worktree folders', () => {
   it('accepts ordinary branch names', () => {
-    for (const name of ['feature', 'feat/login', 'fix-123', 'user/ronnit/try.2', 'v1.2']) {
+    for (const name of ['feature', 'feat/login', 'fix-123', 'user/sam/try.2', 'v1.2']) {
       expect(branchNameError(name), name).toBeNull();
     }
   });
